@@ -39,7 +39,12 @@ export function checkAgainst(input: object, value: unknown, path = "arguments"):
       if (typeof value !== "object" || value === null || Array.isArray(value)) return `${path} must be an object`;
       const obj = value as Record<string, unknown>;
       for (const key of schema.required ?? []) {
-        if (obj[key] === undefined) return `${path}.${key} is required`;
+        if (obj[key] === undefined) {
+          // a wrong name for the same thing is the usual cause: say what the tool takes
+          const known = Object.keys(schema.properties ?? {}).filter((k) => k !== "baseRevision");
+          const stray = Object.keys(obj).filter((k) => !(k in (schema.properties ?? {})));
+          return `${path}.${key} is required` + (stray.length > 0 ? ` (${stray.map((k) => `"${k}"`).join(", ")} is not an argument of this tool; it takes ${known.join(", ")})` : "");
+        }
       }
       for (const [key, v] of Object.entries(obj)) {
         const sub = schema.properties?.[key];

@@ -207,6 +207,8 @@ fresh();
   ok(getRevision() > r0, "a user edit moves the revision");
   ok(!run("connect", { pins: "R1.1" }).ok, "a non-array is rejected by the schema check");
   ok(!run("add_component", {}).ok, "a missing required argument is rejected");
+  const wrongName = run("set_value", { label: "R1", value: "1K" });
+  ok(!wrongName.ok && /component is required/.test(wrongName.error) && /"label" is not an argument/.test(wrongName.error) && /takes component, value/.test(wrongName.error), "a wrongly named argument is pointed at the right one");
   ok(!run("add_component", { part: "Resistor", colour: "red" }).ok, "an unknown argument is rejected");
   ok(!run("nope", {}).ok, "an unknown tool is rejected");
 }

@@ -40,7 +40,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "get_design_summary",
     description:
-      "The design at a glance: name, revision, every part (label, part, value, package, whether it is on the board) and every net with its pins. Start here.",
+      "The design at a glance: name, revision, every part (label, part, value, package, whether it is on the board; `package` is null for parts that offer no package choices, such as custom parts) and every net with its pins. Start here.",
     readOnly: true,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
