@@ -6,8 +6,8 @@
 // to that tab. Everything is logged to stderr: stdout belongs to MCP.
 
 import { WebSocketServer, type WebSocket } from "ws";
-import { createHmac } from "node:crypto";
-import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, isNonce, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/lib/agent/protocol";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, isNonce, normalizeCode, proofMessage, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/lib/agent/protocol";
 
 export interface RelayOptions {
   ports?: number[];
@@ -24,13 +24,15 @@ const WRONG_LIMIT = 5;
 const LOCKOUT_MS = 60_000;
 
 const ANSWER_MS = 3000;
+const hmac = (code: string, message: string) => createHmac("sha256", code).update(message).digest("hex");
+const same = (a: unknown, b: string) => typeof a === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export class Relay {
   private wss: WebSocketServer | null = null;
   /** Tabs that have said hello (with a nonce), waiting for the model to give the code. */
   private waiting = new Map<WebSocket, string>();
   /** Where a tab's accepted / rejected answer to a pairing proof goes. */
-  private answers = new Map<WebSocket, (accepted: boolean) => void>();
+  private answers = new Map<WebSocket, (accepted: boolean, proof?: string) => void>();
   private pairing = false;
   private tab: WebSocket | null = null;
   private pending = new Map<number, Pending>();
@@ -124,7 +126,7 @@ export class Relay {
         }
         this.waiting.set(ws, msg.nonce);
       } else if (msg.type === "accepted" || msg.type === "rejected") {
-        this.answers.get(ws)?.(msg.type === "accepted");
+        this.answers.get(ws)?.(msg.type === "accepted", msg.type === "accepted" ? msg.proof : undefined);
       } else if (msg.type === "result" && ws === this.tab) {
         const p = this.pending.get(msg.id);
         if (!p) return;
@@ -168,7 +170,8 @@ export class Relay {
     if (this.problem) return this.problem;
     if (Date.now() < this.lockedUntil) return "Too many wrong codes. Wait a minute, then ask the user to read the code again.";
     if (this.tab) return "Already paired with an editor tab.";
-    if (!isCode(code)) return "The code is six digits, as the editor shows it.";
+    code = normalizeCode(code);
+    if (!isCode(code)) return "That is not a pairing code. It is 16 letters and digits, shown in groups of four (like ABCD-EFGH-JKMN-PQRS) in the editor's Connect agent panel.";
     if (this.waiting.size === 0) return "No editor tab is waiting. Ask the user to open the editor and choose Connect agent, then try again.";
     if (this.pairing) return "A pairing attempt is already in progress. Try again in a moment.";
     this.pairing = true;
@@ -182,9 +185,12 @@ export class Relay {
               this.answers.delete(ws);
               resolve(accepted ? ws : null);
             };
-            this.answers.set(ws, done);
+            // the tab must prove the code too: a bare "accepted" binds nothing
+            const relayNonce = randomBytes(16).toString("hex");
+            const expected = hmac(code, proofMessage("tab", relayNonce, nonce));
+            this.answers.set(ws, (accepted, proof) => done(accepted && same(proof, expected)));
             try {
-              this.send(ws, { type: "pair", proof: createHmac("sha256", code).update(nonce).digest("hex") });
+              this.send(ws, { type: "pair", nonce: relayNonce, proof: hmac(code, proofMessage("relay", relayNonce, nonce)) });
             } catch {
               done(false);
             }
@@ -213,7 +219,7 @@ export class Relay {
   call(name: string, args: Record<string, unknown>): Promise<CallResult> {
     if (this.problem) return Promise.resolve({ ok: false, error: this.problem });
     const ws = this.tab;
-    if (!ws) return Promise.resolve({ ok: false, error: "No editor is paired. Ask the user for the six-digit code in the editor's Connect agent panel, then call pair_editor with it." });
+    if (!ws) return Promise.resolve({ ok: false, error: "No editor is paired. Ask the user for the pairing code in the editor's Connect agent panel, then call pair_editor with it." });
     const id = this.nextId++;
     const timeoutMs = this.opts.callTimeoutMs ?? 30_000;
     return new Promise((resolve) => {

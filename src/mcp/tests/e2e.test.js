@@ -7,6 +7,7 @@ const path = require("path");
 const WebSocket = require("ws");
 const { WebSocketServer } = WebSocket;
 const { createHmac, randomBytes } = require("crypto");
+const hmac = (code, msg) => createHmac("sha256", code).update(msg).digest("hex");
 
 const OUT = path.join(__dirname, "../../frontend/tests/agent/out");
 const origResolve = Module._resolveFilename;
@@ -70,8 +71,8 @@ function rawTab(port, origin = ORIGIN) {
       const msg = JSON.parse(m.toString());
       t.messages.push(msg);
       if (msg.type === "pair") {
-        const good = msg.proof === createHmac("sha256", t.code).update(t.nonce).digest("hex");
-        ws.send(JSON.stringify({ type: good ? "accepted" : "rejected" }));
+        const good = msg.proof === hmac(t.code, `relay|${msg.nonce}|${t.nonce}`);
+        ws.send(JSON.stringify(good ? { type: "accepted", proof: t.forgeProof ?? hmac(t.code, `tab|${msg.nonce}|${t.nonce}`) } : { type: "rejected" }));
       }
     });
     ws.on("close", () => { t.closed = true; });
@@ -98,7 +99,7 @@ async function main() {
   {
     const r = await a.client.callTool({ name: "get_design_summary", arguments: {} });
     ok(r.isError && /pair_editor/.test(text(r)), "a call with no tab is an error that says what to do");
-    const w = await a.client.callTool({ name: "pair_editor", arguments: { code: "123456" } });
+    const w = await a.client.callTool({ name: "pair_editor", arguments: { code: "NNNNNNNNNNNNNNNN" } });
     ok(w.isError && /No editor tab is waiting/.test(text(w)), "pairing with no tab waiting is refused");
   }
 
@@ -110,12 +111,12 @@ async function main() {
     ok(none.error && /403/.test(none.error), "a connection with no origin is refused");
 
     const raw = await rawTab(port);
-    raw.hello("246810");
+    raw.hello("HHHHHHHHHHHHHHHH");
     await sleep(100);
-    const wrong = await a.client.callTool({ name: "pair_editor", arguments: { code: "111111" } });
+    const wrong = await a.client.callTool({ name: "pair_editor", arguments: { code: "AAAAAAAAAAAAAAAA" } });
     ok(wrong.isError && /No editor tab shows that code/.test(text(wrong)), "a wrong code is refused");
     const bad = await a.client.callTool({ name: "pair_editor", arguments: { code: "12" } });
-    ok(bad.isError && /six digits/.test(text(bad)), "a malformed code is refused");
+    ok(bad.isError && /not a pairing code/.test(text(bad)), "a malformed code is refused");
     raw.ws.close();
   }
 
@@ -124,7 +125,7 @@ async function main() {
     const states = [];
     const tab = tabFor(port, (s) => states.push(s));
     tab.start();
-    ok(tab.state === "waiting" && /^\d{6}$/.test(tab.code), "the tab shows a six-digit code and waits");
+    ok(tab.state === "waiting" && /^[A-Z2-9]{16}$/.test(tab.code), "the tab shows a 16-character code and waits");
     let paired;
     await until(async () => !(paired = await a.client.callTool({ name: "pair_editor", arguments: { code: tab.code } })).isError);
     ok(!paired.isError, "the right code pairs");
@@ -146,9 +147,9 @@ async function main() {
     ok(ro.isError && /turned writing off/.test(text(ro)) && !rd.isError && store().components.length === 1, "read-only mode refuses writes and still reads");
 
     const second = await rawTab(port);
-    second.hello("135790");
+    second.hello("JJJJJJJJJJJJJJJJ");
     ok(await until(() => second.closed) && second.messages.some((m) => m.type === "busy"), "a second tab is turned away while one is paired");
-    const again = await a.client.callTool({ name: "pair_editor", arguments: { code: "135790" } });
+    const again = await a.client.callTool({ name: "pair_editor", arguments: { code: "JJJJJJJJJJJJJJJJ" } });
     ok(again.isError && /Already paired/.test(text(again)), "pairing twice is refused");
 
     tab.stop();
@@ -161,9 +162,9 @@ async function main() {
     const p = freePort();
     const b = await launch({ STRIPBOARD_MCP_PORT: String(p), STRIPBOARD_MCP_TIMEOUT_MS: "400" });
     const quiet = await rawTab(p);
-    quiet.hello("424242");
+    quiet.hello("KKKKKKKKKKKKKKKK");
     await sleep(100);
-    ok(!(await b.client.callTool({ name: "pair_editor", arguments: { code: "424242" } })).isError, "a raw tab pairs");
+    ok(!(await b.client.callTool({ name: "pair_editor", arguments: { code: "KKKKKKKKKKKKKKKK" } })).isError, "a raw tab pairs");
     const t0 = Date.now();
     const slow = await b.client.callTool({ name: "get_netlist", arguments: {} });
     ok(slow.isError && /did not answer/.test(text(slow)) && Date.now() - t0 < 2500, "a tab that never replies produces the timeout error");
@@ -189,30 +190,50 @@ async function main() {
     const original = tab.code;
     tab.start();
     ok(await until(() => seen.some((m) => m.type === "hello")), "the tab connects to whatever listens on the port");
-    ok(!JSON.stringify(seen).includes(original), "the tab never sends its code");
     const ws = conns[0];
-    // a call with no pairing at all
+    const tn = seen.find((m) => m.type === "hello").nonce;
     ws.send(JSON.stringify({ type: "call", id: 1, name: "add_component", args: { part: "Resistor" } }));
-    // an old-style paired frame
     ws.send(JSON.stringify({ type: "paired" }));
     ws.send(JSON.stringify({ type: "call", id: 2, name: "add_component", args: { part: "Resistor" } }));
-    // a proof built from a guessed code
-    const nonce = seen.find((m) => m.type === "hello").nonce;
-    const guess = original === "000000" ? "000001" : "000000";
-    ws.send(JSON.stringify({ type: "pair", proof: createHmac("sha256", guess).update(nonce).digest("hex") }));
+    const guess = "ABCDEFGHJKLMNPQR";
+    ws.send(JSON.stringify({ type: "pair", nonce: "ab".repeat(16), proof: hmac(guess, `relay|${"ab".repeat(16)}|${tn}`) }));
     ws.send(JSON.stringify({ type: "call", id: 3, name: "add_component", args: { part: "Resistor" } }));
     await sleep(300);
     ok(store().components.length === 0 && tab.state === "waiting", "calls are ignored without a valid proof, and the tab stays unpaired");
     ok(seen.some((m) => m.type === "rejected") && !seen.some((m) => m.type === "result"), "a wrong proof is rejected and nothing is run");
-    for (let i = 0; i < 4; i++) ws.send(JSON.stringify({ type: "pair", proof: "00" }));
+    ok(!JSON.stringify(seen).includes(original) && !seen.some((m) => m.type === "accepted"), "the tab sent nothing derived from its code to a peer that failed the proof");
+    for (let i = 0; i < 4; i++) ws.send(JSON.stringify({ type: "pair", nonce: "cd".repeat(16), proof: "00" }));
     ok(await until(() => codes.length === 1) && tab.code !== original, "five wrong proofs make the tab show a new code");
-    // the right proof, for the new code, pairs
-    ws.send(JSON.stringify({ type: "pair", proof: createHmac("sha256", tab.code).update(nonce).digest("hex") }));
+    const rn = "ef".repeat(16);
+    ws.send(JSON.stringify({ type: "pair", nonce: rn, proof: hmac(tab.code, `relay|${rn}|${tn}`) }));
     ok(await until(() => tab.state === "paired"), "a proof from the real code pairs");
+    const acc = seen.find((m) => m.type === "accepted");
+    ok(acc && acc.proof === hmac(tab.code, `tab|${rn}|${tn}`), "the tab proves the code back");
     ws.send(JSON.stringify({ type: "call", id: 4, name: "add_component", args: { part: "Resistor" } }));
     ok(await until(() => store().components.length === 1), "calls then run");
     tab.stop();
     wss.close();
+  }
+
+  console.log("\na program that pretends to be the tab");
+  {
+    const p = freePort();
+    const d = await launch({ STRIPBOARD_MCP_PORT: String(p), STRIPBOARD_MCP_TIMEOUT_MS: "300" });
+    const fake = await rawTab(p);
+    fake.forgeProof = "00".repeat(32); // answers "accepted" without knowing the code
+    fake.hello("QQQQQQQQQQQQQQQQ");
+    await sleep(100);
+    const r = await d.client.callTool({ name: "pair_editor", arguments: { code: "RRRR-RRRR-RRRR-RRRR" } });
+    ok(r.isError && /No editor tab shows that code/.test(text(r)), "a tab answering for a code it does not hold is not bound");
+    const real = await rawTab(p);
+    real.hello("STUVWXYZSTUVWXYZ");
+    fake.code = "STUVWXYZSTUVWXYZ"; // the fake even knows the code, but forges its own proof
+    await sleep(100);
+    const r2 = await d.client.callTool({ name: "pair_editor", arguments: { code: "stuv-wxyz-stuv-wxyz" } });
+    ok(!r2.isError, "the code may be typed in lower case with dashes");
+    await d.client.callTool({ name: "get_netlist", arguments: {} });
+    ok(real.messages.some((m) => m.type === "call") && !fake.messages.some((m) => m.type === "call"), "calls go to the tab that proved the code, not the one that forged it");
+    await d.close();
   }
 
   console.log("\nwrong-code lockout");
@@ -220,10 +241,10 @@ async function main() {
     const p = freePort();
     const c = await launch({ STRIPBOARD_MCP_PORT: String(p) });
     const tab = await rawTab(p);
-    tab.hello("777777");
+    tab.hello("MMMMMMMMMMMMMMMM");
     await sleep(100);
-    for (let i = 0; i < 5; i++) await c.client.callTool({ name: "pair_editor", arguments: { code: "000001" } });
-    const locked = await c.client.callTool({ name: "pair_editor", arguments: { code: "777777" } });
+    for (let i = 0; i < 5; i++) await c.client.callTool({ name: "pair_editor", arguments: { code: "AAAAAAAAAAAAAAAB" } });
+    const locked = await c.client.callTool({ name: "pair_editor", arguments: { code: "MMMMMMMMMMMMMMMM" } });
     ok(locked.isError && /Too many wrong codes/.test(text(locked)), "five wrong codes lock pairing, even for the right one");
     await c.close();
   }

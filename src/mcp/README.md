@@ -40,7 +40,7 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Then, in the client, ask it to connect to the editor and give it the six-digit code the editor shows under Connect agent. The editor panel is phase 3; until then the code comes from `Bridge.code` (`lib/agent/bridge.ts`).
+Then, in the client, ask it to connect to the editor and give it the pairing code the editor shows under Connect agent (16 letters and digits in groups of four, copied or read out). The editor panel is phase 3; until then the code comes from `Bridge.code` (`lib/agent/bridge.ts`).
 
 ## Settings (environment variables)
 
@@ -54,7 +54,8 @@ Then, in the client, ask it to connect to the editor and give it the six-digit c
 
 - Listens on `127.0.0.1` only. A page from any other origin, or a client that sends no origin, is refused.
 - One tab at a time, bound by the pairing code. Five wrong codes lock pairing for a minute.
-- The code never leaves the tab. The tab sends a random nonce; the relay answers with HMAC-SHA256(code, nonce), and the tab runs no call until that proof checks out. So a program that merely listens on a relay port cannot drive the editor, and a program that fakes an origin cannot pair without the code the user read out. Five wrong proofs make the tab show a new code.
+- The code carries 80 bits and never leaves the tab or the relay. Both sides prove they know it with HMAC-SHA256 over fresh nonces, in both directions: the tab checks the relay's proof, and the relay checks the tab's, before anything runs. A program that only listens on a relay port cannot drive the editor. A program that fakes an origin cannot pair, and any proof it is sent is useless for guessing the code offline, because 80 bits is out of reach.
+- Five wrong proofs make the tab show a new code, so a confused user gets a fresh one.
 - Anything running as the same user on this machine can still open the relay's port; the code is what stops it pairing.
 - Logs go to stderr. stdout carries the MCP protocol, so nothing may write to it.
 - Browser notes: Chrome and Firefox allow an HTTPS page to open `ws://127.0.0.1`; Chrome may ask for local-network permission. Safari blocks it, so Safari users run the editor locally.

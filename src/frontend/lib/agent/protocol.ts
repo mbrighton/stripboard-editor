@@ -15,25 +15,42 @@ export type CallResult =
   | { ok: true; revision: number; data: unknown }
   | { ok: false; revision?: number; error: string };
 
-// Pairing keeps the code secret on the tab. The tab says hello with a random
-// nonce only; the relay, once the user has told the model the code, answers
-// with proof = HMAC-SHA256(key: code, message: nonce) as hex. The tab accepts
-// calls from a socket only after that proof checks out, so a program that
-// merely listens on a relay port cannot drive the editor.
+// Pairing proves knowledge of a secret code in both directions and never
+// sends the code. The tab says hello with a random nonce; the relay, once the
+// user has given the model the code, sends its own nonce and a proof
+// HMAC-SHA256(key: code, "relay|<relay nonce>|<tab nonce>"). The tab checks
+// it, and answers with its own proof ("tab|...") which the relay checks
+// before it binds the tab. Neither side runs or sends a call before that.
+//
+// The code carries 80 bits (16 characters), so a proof sent to a peer that
+// turns out to be fake cannot be used to guess the code offline.
+
+export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
+export const CODE_LENGTH = 16;
+
+/** The proof message for one side: role is "relay" or "tab". */
+export const proofMessage = (role: "relay" | "tab", relayNonce: string, tabNonce: string) => `${role}|${relayNonce}|${tabNonce}`;
+
+/** The code as typed or pasted: case, spaces and dashes do not matter. */
+export const normalizeCode = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();
+
+/** The code as shown: groups of four. */
+export const formatCode = (code: string) => code.match(/.{1,4}/g)?.join("-") ?? code;
 
 /** Tab to relay. */
 export type TabMessage =
   | { type: "hello"; protocol: number; nonce: string }
-  | { type: "accepted" }
+  | { type: "accepted"; proof: string }
   | { type: "rejected" }
   | { type: "result"; id: number; result: CallResult };
 
 /** Relay to tab. */
 export type RelayMessage =
-  | { type: "pair"; proof: string }
+  | { type: "pair"; nonce: string; proof: string }
   | { type: "busy" }
   | { type: "call"; id: number; name: string; args: Record<string, unknown> }
   | { type: "bye" };
 
 export const isNonce = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{32}$/.test(s);
-export const isCode = (s: unknown): s is string => typeof s === "string" && /^\d{6}$/.test(s);
+export const isCode = (s: unknown): s is string =>
+  typeof s === "string" && s.length === CODE_LENGTH && [...s].every((c) => CODE_ALPHABET.includes(c));

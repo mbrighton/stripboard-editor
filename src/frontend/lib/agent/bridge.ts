@@ -4,7 +4,7 @@
 // No UI and no store here: the editor panel owns those, and the WebSocket
 // constructor is passed in so tests can run it under node.
 
-import { DEFAULT_PORTS, PROTOCOL_VERSION, type CallResult, type RelayMessage, type TabMessage } from "./protocol";
+import { CODE_ALPHABET, CODE_LENGTH, DEFAULT_PORTS, PROTOCOL_VERSION, proofMessage, type CallResult, type RelayMessage, type TabMessage } from "./protocol";
 
 export type BridgeState = "idle" | "waiting" | "paired";
 
@@ -28,23 +28,25 @@ export interface BridgeOptions {
   onCode?: (code: string) => void;
 }
 
+// A wrong proof cannot teach a guesser anything useful against an 80-bit
+// code; rotating it after a few is just so a confused user gets a fresh one.
 const MAX_BAD_PROOFS = 5;
 
 export function newNonce(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** What a relay that knows `code` sends for `nonce`. */
-export async function proofFor(code: string, nonce: string): Promise<string> {
+/** HMAC-SHA256(code, message) as hex. */
+export async function hmacHex(code: string, message: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(code), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(nonce));
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** 16 characters from a 32-letter alphabet: 80 bits, so exactly 5 bits per random byte, no bias. */
 export function newPairingCode(): string {
-  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
-  return String(n).padStart(6, "0");
+  return [...crypto.getRandomValues(new Uint8Array(CODE_LENGTH))].map((b) => CODE_ALPHABET[b & 31]).join("");
 }
 
 export class Bridge {
@@ -139,8 +141,11 @@ export class Bridge {
       const nonce = this.nonces.get(ws);
       if (!nonce || this.paired || this.stopped) return;
       let good = false;
+      let tabProof = "";
       try {
-        good = typeof msg.proof === "string" && msg.proof === (await proofFor(this.code, nonce));
+        good = typeof msg.nonce === "string" && typeof msg.proof === "string" &&
+          msg.proof === (await hmacHex(this.code, proofMessage("relay", msg.nonce, nonce)));
+        if (good) tabProof = await hmacHex(this.code, proofMessage("tab", msg.nonce, nonce));
       } catch { /* no crypto available: never pair */ }
       if (this.stopped || this.paired || !this.sockets.has(port)) return;
       if (!good) {
@@ -155,7 +160,7 @@ export class Bridge {
       }
       this.badProofs = 0;
       this.paired = ws;
-      ws.send(JSON.stringify({ type: "accepted" } satisfies TabMessage));
+      ws.send(JSON.stringify({ type: "accepted", proof: tabProof } satisfies TabMessage));
       // only one relay may drive this tab
       for (const [p, s] of this.sockets) if (s !== ws) { this.sockets.delete(p); s.close(); }
       this.setState("paired");

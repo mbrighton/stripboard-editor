@@ -35,7 +35,7 @@ Editor tab --> lib/agent/tools.ts --> useProjectStore   (undo, nets, solver, bra
 
 ## Pairing and security
 
-- The tab's "Connect agent" button shows a 6-digit code. The user tells Claude to connect with that code, and a `pair_editor` tool call hands it to the relay. No secrets live in config files. The relay accepts one tab, bound to that code, and locks pairing for a minute after five wrong codes.
+- The tab's "Connect agent" button shows a pairing code (16 letters and digits, 80 bits, with a Copy button). The user gives Claude that code, and a `pair_editor` tool call hands it to the relay. No secrets live in config files. Neither side ever sends the code: each proves it with an HMAC over fresh nonces, in both directions. The relay accepts one tab, bound to that code, and locks pairing for a minute after five wrong codes.
 - The relay listens on 127.0.0.1 only and checks the WebSocket `Origin` against stripboard-editor.com and localhost:3000.
 - A read-only toggle in the tab disables every write tool.
 - Project text (part names, notes) is untrusted. Tool results return it as data. No tool can delete projects, touch accounts or make network calls.
