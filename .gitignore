@@ -10,3 +10,4 @@ auto-layouter-data/
 CLAUDE.md
 .claude/
 tools/
+src/mcp/dist/

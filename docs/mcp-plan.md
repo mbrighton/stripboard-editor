@@ -35,7 +35,7 @@ Editor tab --> lib/agent/tools.ts --> useProjectStore   (undo, nets, solver, bra
 
 ## Pairing and security
 
-- The tab's "Connect agent" button shows a 6-digit code. The user tells Claude to connect with that code, and a `connect` tool call hands it to the relay. No secrets live in config files. The relay accepts one tab, bound to that code.
+- The tab's "Connect agent" button shows a 6-digit code. The user tells Claude to connect with that code, and a `pair_editor` tool call hands it to the relay. No secrets live in config files. The relay accepts one tab, bound to that code, and locks pairing for a minute after five wrong codes.
 - The relay listens on 127.0.0.1 only and checks the WebSocket `Origin` against stripboard-editor.com and localhost:3000.
 - A read-only toggle in the tab disables every write tool.
 - Project text (part names, notes) is untrusted. Tool results return it as data. No tool can delete projects, touch accounts or make network calls.
@@ -71,7 +71,7 @@ A status and control view, not a chat: connection state and the pairing code, an
 ## Phases
 
 1. **Tool layer** in `src/frontend/lib/agent/`, with unit tests in the style of `tests/*`.
-2. **Relay** in `src/mcp/` using `@modelcontextprotocol/sdk`, with pairing, the origin check and a fake-tab test harness. Setup snippets for Claude Code (`claude mcp add`) and Desktop.
+2. **Relay** (done, see `src/mcp/README.md`) in `src/mcp/` using `@modelcontextprotocol/sdk`, with pairing, the origin check and a fake-tab test harness. Setup snippets for Claude Code (`claude mcp add`) and Desktop.
 3. **Editor panel:** status, activity feed, approvals, read-only.
 4. **Collaboration:** branch mode through the existing merge review, revision checks, the agent's work highlighted on screen.
 5. **Docs and ship:** agent docs, a What's New entry, an end-to-end test with the MCP Inspector.

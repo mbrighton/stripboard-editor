@@ -1,0 +1,59 @@
+# stripboard-mcp
+
+A small local MCP server that lets an LLM client (Claude Code, Claude Desktop) edit the design open in a Stripboard Editor browser tab. It uses the client's own login. This project holds no API key.
+
+```
+MCP client --stdio--> stripboard-mcp --WebSocket, 127.0.0.1--> editor tab (lib/agent/bridge.ts)
+```
+
+The relay holds no design logic. It lists the tools from `src/frontend/lib/agent/schema.ts`, forwards each call to the paired tab, and returns the tab's answer. The tab runs the call against the live project store.
+
+## Build and test
+
+```
+cd src/mcp
+npm install
+npm run build     # writes dist/ (ignored by git)
+npm test          # builds, then runs the end-to-end test
+```
+
+## Set up a client
+
+Use absolute paths. Replace `/path/to/stripboard-editor` with the folder you cloned this repo into.
+
+Claude Code:
+
+```
+claude mcp add stripboard -- node /path/to/stripboard-editor/src/mcp/dist/mcp/src/index.js
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "stripboard": {
+      "command": "node",
+      "args": ["/path/to/stripboard-editor/src/mcp/dist/mcp/src/index.js"]
+    }
+  }
+}
+```
+
+Then, in the client, ask it to connect to the editor and give it the six-digit code the editor shows under Connect agent. The editor panel is phase 3; until then the code comes from `Bridge.code` (`lib/agent/bridge.ts`).
+
+## Settings (environment variables)
+
+| Variable | Meaning |
+|---|---|
+| `STRIPBOARD_MCP_PORT` | Listen on this one port. Default: the first free port in 47890-47899. The tab dials all of them. |
+| `STRIPBOARD_MCP_ORIGINS` | Extra page origins to accept, comma separated. Default: `https://stripboard-editor.com`, `http://localhost:3000`, `http://127.0.0.1:3000`. |
+| `STRIPBOARD_MCP_TIMEOUT_MS` | How long to wait for the tab to answer one call. Default 30000. |
+
+## Security
+
+- Listens on `127.0.0.1` only. A page from any other origin, or a client that sends no origin, is refused.
+- One tab at a time, bound by the pairing code. Five wrong codes lock pairing for a minute.
+- The code is a second factor: a non-browser program can fake an origin but cannot guess a code the user has not read out.
+- Logs go to stderr. stdout carries the MCP protocol, so nothing may write to it.
+- Browser notes: Chrome and Firefox allow an HTTPS page to open `ws://127.0.0.1`; Chrome may ask for local-network permission. Safari blocks it, so Safari users run the editor locally.

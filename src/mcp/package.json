@@ -1,0 +1,27 @@
+{
+  "name": "stripboard-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP relay between an LLM client (Claude Code, Claude Desktop) and a Stripboard Editor browser tab",
+  "private": true,
+  "license": "UNLICENSED",
+  "bin": {
+    "stripboard-mcp": "dist/mcp/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && tsc -p ../frontend/tests/agent/tsconfig.json && node tests/e2e.test.js",
+    "start": "node dist/mcp/src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8",
+    "typescript": "^5.9.3"
+  }
+}

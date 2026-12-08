@@ -1,0 +1,212 @@
+// The local end of the editor link: a WebSocket server on 127.0.0.1 that one
+// editor tab pairs with, and a call() that sends a tool call to that tab.
+//
+// The relay knows nothing about designs. A tab that connects shows a code;
+// the model gives the relay that code (pair_editor); from then on calls go
+// to that tab. Everything is logged to stderr: stdout belongs to MCP.
+
+import { WebSocketServer, type WebSocket } from "ws";
+import { timingSafeEqual } from "node:crypto";
+import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/lib/agent/protocol";
+
+export interface RelayOptions {
+  ports?: number[];
+  origins?: string[];
+  callTimeoutMs?: number;
+  log?: (line: string) => void;
+}
+
+interface Pending { resolve: (r: CallResult) => void; timer: NodeJS.Timeout }
+
+const MAX_WAITING = 20;
+const HELLO_MS = 5000;
+const WRONG_LIMIT = 5;
+const LOCKOUT_MS = 60_000;
+
+const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+export class Relay {
+  private wss: WebSocketServer | null = null;
+  /** Tabs that have said hello and wait for the model to give their code. */
+  private waiting = new Map<WebSocket, string>();
+  private tab: WebSocket | null = null;
+  private pending = new Map<number, Pending>();
+  private nextId = 1;
+  private wrong = 0;
+  private lockedUntil = 0;
+  port: number | null = null;
+  /** Why the relay is not listening, when it is not. */
+  problem: string | null = null;
+
+  constructor(private opts: RelayOptions = {}) {}
+
+  private log(line: string) {
+    (this.opts.log ?? ((l) => console.error(`[stripboard-mcp] ${l}`)))(line);
+  }
+
+  /** Listen on the first free port. Never throws: a relay that cannot listen still answers tool calls, with the reason. */
+  async start(): Promise<void> {
+    const origins = new Set(this.opts.origins ?? DEFAULT_ORIGINS);
+    for (const port of this.opts.ports ?? DEFAULT_PORTS) {
+      try {
+        const wss = await new Promise<WebSocketServer>((resolve, reject) => {
+          const s = new WebSocketServer({
+            host: "127.0.0.1",
+            port,
+            maxPayload: 8 * 1024 * 1024,
+            // a page from any other site is refused before the upgrade
+            verifyClient: (info, done) => {
+              const ok = !!info.origin && origins.has(info.origin);
+              if (!ok) this.log(`refused a connection from origin ${info.origin || "(none)"}`);
+              done(ok, 403, "Origin not allowed");
+            },
+          });
+          s.once("listening", () => resolve(s));
+          s.once("error", reject);
+        });
+        wss.on("connection", (ws) => this.onConnection(ws));
+        wss.on("error", (e) => this.log(`server error: ${e.message}`));
+        this.wss = wss;
+        this.port = port;
+        this.problem = null;
+        this.log(`listening on 127.0.0.1:${port}`);
+        return;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") {
+          this.problem = `The relay could not start: ${(e as Error).message}`;
+          this.log(this.problem);
+          return;
+        }
+      }
+    }
+    this.problem = `Every relay port is in use (${(this.opts.ports ?? DEFAULT_PORTS).join(", ")}), probably by other Claude sessions. Close one, or set STRIPBOARD_MCP_PORT to a free port and dial that from the editor.`;
+    this.log(this.problem);
+  }
+
+  get paired(): boolean {
+    return this.tab !== null;
+  }
+
+  private onConnection(ws: WebSocket) {
+    if (this.tab) {
+      this.send(ws, { type: "busy" });
+      ws.close();
+      return;
+    }
+    if (this.waiting.size >= MAX_WAITING) {
+      ws.close();
+      return;
+    }
+    const hello = setTimeout(() => ws.close(), HELLO_MS);
+    let alive = true;
+    ws.on("pong", () => { alive = true; });
+    const beat = setInterval(() => {
+      if (!alive) return ws.terminate();
+      alive = false;
+      try { ws.ping(); } catch { /* closing */ }
+    }, 20_000);
+    ws.on("message", (raw) => {
+      let msg: TabMessage;
+      try {
+        msg = JSON.parse(raw.toString()) as TabMessage;
+      } catch {
+        return ws.close();
+      }
+      if (msg.type === "hello") {
+        clearTimeout(hello);
+        if (msg.protocol !== PROTOCOL_VERSION || !isCode(msg.code)) return ws.close();
+        if (this.tab) {
+          this.send(ws, { type: "busy" });
+          return ws.close();
+        }
+        this.waiting.set(ws, msg.code);
+      } else if (msg.type === "result" && ws === this.tab) {
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        clearTimeout(p.timer);
+        this.pending.delete(msg.id);
+        p.resolve(msg.result);
+      }
+    });
+    ws.on("close", () => {
+      clearTimeout(hello);
+      clearInterval(beat);
+      this.waiting.delete(ws);
+      if (ws === this.tab) {
+        this.tab = null;
+        this.log("editor tab disconnected");
+        this.failAll("The editor tab disconnected. Ask the user to reconnect it, then pair again with pair_editor.");
+      }
+    });
+    ws.on("error", () => ws.close());
+  }
+
+  private send(ws: WebSocket, msg: RelayMessage) {
+    ws.send(JSON.stringify(msg));
+  }
+
+  private failAll(error: string) {
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.resolve({ ok: false, error });
+    }
+    this.pending.clear();
+  }
+
+  /** Bind the tab that is showing `code`. An error string says why not. */
+  pair(code: string): string | null {
+    if (this.problem) return this.problem;
+    if (Date.now() < this.lockedUntil) return "Too many wrong codes. Wait a minute, then ask the user to read the code again.";
+    if (this.tab) return "Already paired with an editor tab.";
+    if (!isCode(code)) return "The code is six digits, as the editor shows it.";
+    for (const [ws, c] of this.waiting) {
+      if (!same(c, code)) continue;
+      this.waiting.delete(ws);
+      this.tab = ws;
+      this.wrong = 0;
+      for (const other of this.waiting.keys()) other.close();
+      this.waiting.clear();
+      this.send(ws, { type: "paired" });
+      this.log("paired with an editor tab");
+      return null;
+    }
+    if (++this.wrong >= WRONG_LIMIT) {
+      this.lockedUntil = Date.now() + LOCKOUT_MS;
+      this.wrong = 0;
+    }
+    return this.waiting.size === 0
+      ? "No editor tab is waiting. Ask the user to open the editor and choose Connect agent, then try again."
+      : "No editor tab shows that code. Ask the user to read it again from the Connect agent panel.";
+  }
+
+  call(name: string, args: Record<string, unknown>): Promise<CallResult> {
+    if (this.problem) return Promise.resolve({ ok: false, error: this.problem });
+    const ws = this.tab;
+    if (!ws) return Promise.resolve({ ok: false, error: "No editor is paired. Ask the user for the six-digit code in the editor's Connect agent panel, then call pair_editor with it." });
+    const id = this.nextId++;
+    const timeoutMs = this.opts.callTimeoutMs ?? 30_000;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve({ ok: false, error: `The editor did not answer within ${Math.round(timeoutMs / 1000)} seconds. A tab in the background may be paused: ask the user to bring it to the front. The change may still have been made; read the design before repeating it.` });
+      }, timeoutMs);
+      this.pending.set(id, { resolve, timer });
+      try {
+        this.send(ws, { type: "call", id, name, args });
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve({ ok: false, error: "Could not reach the editor tab." });
+      }
+    });
+  }
+
+  async close(): Promise<void> {
+    this.failAll("The relay is shutting down.");
+    for (const ws of [...this.waiting.keys(), ...(this.tab ? [this.tab] : [])]) {
+      try { this.send(ws, { type: "bye" }); } catch { /* closed */ }
+      ws.close();
+    }
+    await new Promise<void>((r) => (this.wss ? this.wss.close(() => r()) : r()));
+  }
+}

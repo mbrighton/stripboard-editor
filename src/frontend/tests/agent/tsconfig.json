@@ -7,13 +7,20 @@
     "outDir": "out",
     "rootDir": "../..",
     "baseUrl": "../..",
-    "paths": { "@/*": ["*"] },
+    "paths": {
+      "@/*": [
+        "*"
+      ]
+    },
     "esModuleInterop": true,
     "skipLibCheck": true,
     "strict": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
   "files": [
-    "../../lib/agent/tools.ts"
+    "../../lib/agent/tools.ts",
+    "../../lib/agent/bridge.ts"
   ]
 }

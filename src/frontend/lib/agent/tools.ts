@@ -53,6 +53,11 @@ useProjectStore.subscribe((s, p) => {
 });
 export const getRevision = () => revision;
 
+// The user can switch writing off (the editor's read-only toggle); the
+// tools then refuse every change, whoever is calling.
+let writesAllowed = true;
+export const setWritesAllowed = (allowed: boolean) => { writesAllowed = allowed; };
+
 // The state right after the last change made through the tools, so `undo`
 // can tell whether anyone else has touched the design since.
 let lastWrite: { revision: number; history: number } | null = null;
@@ -557,6 +562,7 @@ export function runTool(name: string, args: Args = {}): ToolResult {
   if (!def) return { ok: false, revision, error: `Unknown tool "${name}". Tools: ${[...DEFS.keys()].join(", ")}.` };
   const bad = checkAgainst(def.inputSchema, args);
   if (bad) return { ok: false, revision, error: bad };
+  if (!def.readOnly && !writesAllowed) return { ok: false, revision, error: "The user has turned writing off in the editor, so the design cannot be changed. The read tools still work." };
   if (!def.readOnly && args.baseRevision !== undefined && args.baseRevision !== revision) {
     return { ok: false, revision, error: `The design changed since revision ${args.baseRevision} (it is now ${revision}). Read it again with get_design_summary, then repeat the change if it still makes sense.` };
   }
