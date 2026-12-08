@@ -17,6 +17,9 @@ import { transformPoint } from "@/components/schematic/SymbolRenderer";
 import { findFreeSpot, partBox, schematicPinPoints, type Box } from "@/components/schematic/schematicGeometry";
 import { netLabelBounds } from "@/components/schematic/SchematicNetLabel";
 import { nextNetName } from "@/utils/netColors";
+import { collectBoardPins, collectOccupiedHoles } from "@/components/stripboard/boardPins";
+import { getComponentPinPositions } from "@/components/stripboard/boardLayout";
+import { holeKey } from "@/components/stripboard/keys";
 import { GRID_SIZE } from "@/utils/schematicConstants";
 import { TOOL_DEFS } from "./schema";
 import { checkAgainst } from "./validate";
@@ -49,6 +52,10 @@ useProjectStore.subscribe((s, p) => {
   ) revision++;
 });
 export const getRevision = () => revision;
+
+// The state right after the last change made through the tools, so `undo`
+// can tell whether anyone else has touched the design since.
+let lastWrite: { revision: number; history: number } | null = null;
 
 // ── Looking things up ────────────────────────────────
 
@@ -448,6 +455,83 @@ const WRITE: Record<string, (a: Args) => unknown> = {
 
   connect: (a) => mutate(() => connectPins(a.pins as string[], a.net as string | undefined)),
 
+  remove_component: (a) => {
+    const comp = resolveComponent(a.component as string);
+    const s = store();
+    const defs = s.componentDefs;
+    // labels that sit on this part's pins and nothing else: the ones connect placed
+    const elsewhere = (at: Pt) =>
+      s.schematicWires.some((w) => (w.start.x === at.x && w.start.y === at.y) || (w.end.x === at.x && w.end.y === at.y)) ||
+      schematicPinPoints(s.components.filter((c) => c.id !== comp.id), defs).some((p) => p.x === at.x && p.y === at.y);
+    const mine = new Set<string>();
+    for (const p of defOf(comp).pins) {
+      const at = pinSite(comp, p.id).at;
+      if (elsewhere(at)) continue;
+      s.netLabels.filter((l) => l.pos.x === at.x && l.pos.y === at.y).forEach((l) => mine.add(l.id));
+    }
+    mutate(() => {
+      if (mine.size > 0) store().removeNetLabels([...mine]);
+      store().removeComponent(comp.id);
+    });
+    return { removed: comp.label, netLabelsRemoved: mine.size };
+  },
+
+  rename_net: (a) => {
+    const s = store();
+    const from = (a.net as string).trim();
+    const to = (a.name as string).trim();
+    if (!to) return fail("A net name cannot be empty.");
+    const hits = s.nets.filter((n) => n.name.toLowerCase() === from.toLowerCase() && pinsOfNet(n.id).size > 0);
+    if (hits.length === 0) return fail(`No net is named "${from}". Nets: ${list(netViews().map((n) => n.name))}.`);
+    if (hits.length > 1) return fail(`Several nets are named "${from}"; rename them one at a time in the editor.`);
+    const net = hits[0];
+    if (net.name === to) return { net: to, pins: netViews().find((n) => n.name === to)?.pins ?? [] };
+    const clash = [...s.nets.filter((n) => n.id !== net.id).map((n) => n.name), ...s.netLabels.filter((l) => l.name !== net.name).map((l) => l.name)]
+      .find((n) => n.toLowerCase() === to.toLowerCase());
+    if (clash) return fail(`A net is already named "${clash}"; renaming to it would join the two. Use connect if that is what you want.`);
+    mutate(() => store().renameNet(net.id, to));
+    const now = netViews().find((n) => n.name === to);
+    if (!now) return fail(`The editor did not keep the name "${to}".`);
+    return now;
+  },
+
+  place_on_board: (a) => {
+    const comp = resolveComponent(a.component as string);
+    const s = store();
+    if (comp.boardExcluded) return fail(`${comp.label} is kept off the board.`);
+    if (comp.offBoard) return fail(`${comp.label} is wired off the board, not placed on it.`);
+    const def = defOf(comp);
+    const pos = { row: a.row as number, col: a.col as number };
+    const trial: Component = {
+      ...comp, boardPos: pos,
+      flexibleEndPos: def.flexible && def.pins.length >= 2 ? { row: pos.row + def.pins[1].offsetRow, col: pos.col + def.pins[1].offsetCol } : undefined,
+    };
+    const footprint = (c: Component[]) =>
+      collectOccupiedHoles(s.board, c, s.componentDefs, collectBoardPins(s.board, c, s.componentDefs, s.netAssignments));
+    const pinsAt = getComponentPinPositions(trial, def);
+    const off = pinsAt.find((p) => p.row < 0 || p.col < 0 || p.row >= s.board.rows || p.col >= s.board.cols);
+    if (off) return fail(`${comp.label} does not fit there: a pin would land at row ${off.row}, column ${off.col}, off the ${s.board.rows}x${s.board.cols} board.`);
+    const mineHoles = new Set([...footprint([trial]), ...pinsAt.map((p) => holeKey(p.row, p.col))]);
+    const others = s.components.filter((c) => c.id !== comp.id);
+    const hit = others.find((c) => c.boardPos && !c.boardExcluded && [...footprint([c])].some((h) => mineHoles.has(h)));
+    if (hit) return fail(`${comp.label} would overlap ${hit.label} there. See get_board_state for what sits where.`);
+    mutate(() => store().placeOnBoard(comp.id, pos));
+    const now = store().components.find((c) => c.id === comp.id)!;
+    return { label: now.label, row: now.boardPos!.row, col: now.boardPos!.col };
+  },
+
+  undo: () => {
+    const s = store();
+    if (!lastWrite) return fail("Nothing to undo: no change has been made through these tools in this session.");
+    if (lastWrite.revision !== revision || lastWrite.history !== s._history.length) {
+      lastWrite = null;
+      return fail("The design has changed since the last change made through these tools, so undo is refused: it would undo someone else's edit. The user can undo in the editor.");
+    }
+    s.undo();
+    lastWrite = null;
+    return { undone: true };
+  },
+
   add_circuit: (a) => {
     const parts = a.parts as PartSpec[];
     const connections = (a.connections as { net?: string; pins: string[] }[] | undefined) ?? [];
@@ -477,7 +561,9 @@ export function runTool(name: string, args: Args = {}): ToolResult {
     return { ok: false, revision, error: `The design changed since revision ${args.baseRevision} (it is now ${revision}). Read it again with get_design_summary, then repeat the change if it still makes sense.` };
   }
   try {
+    const before = revision;
     const data = (def.readOnly ? READ : WRITE)[name](args);
+    if (!def.readOnly && name !== "undo" && revision !== before) lastWrite = { revision, history: store()._history.length };
     return { ok: true, revision, data };
   } catch (e) {
     if (e instanceof ToolError) return { ok: false, revision, error: e.message };

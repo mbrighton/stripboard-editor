@@ -184,4 +184,59 @@ export const TOOL_DEFS: ToolDef[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "remove_component",
+    description:
+      "Delete a part. Net labels that sat on its pins alone are removed with it; wires stay, as in the editor. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'The part\'s label, for example "R3".' },
+        baseRevision,
+      },
+      required: ["component"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "rename_net",
+    description:
+      "Rename a net. Labels carrying the old name follow. Refuses a name another net already has, which would join the two. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        net: { type: "string", description: "The net's current name, as get_netlist shows it." },
+        name: { type: "string", description: "The new name." },
+        baseRevision,
+      },
+      required: ["net", "name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "place_on_board",
+    description:
+      "Put a part on the stripboard with its first pin at a hole (row and column count from 0, from the top left). Refuses a spot that is off the board or overlaps another part. Parts already on the board are moved. Cuts are not planned here.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'The part\'s label, for example "U1".' },
+        row: { type: "integer", minimum: 0 },
+        col: { type: "integer", minimum: 0 },
+        baseRevision,
+      },
+      required: ["component", "row", "col"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "undo",
+    description:
+      "Undo the last change made through these tools, but only while nothing else has changed the design since. If the user edited in between, it is refused: their edit is theirs to undo in the editor.",
+    readOnly: false,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
 ];

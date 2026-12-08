@@ -211,5 +211,74 @@ fresh();
   ok(!run("nope", {}).ok, "an unknown tool is rejected");
 }
 
+console.log("\nremoving, renaming and undoing");
+fresh();
+{
+  run("add_circuit", {
+    parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }, { ref: "C1", part: "def-capacitor" }],
+    connections: [{ net: "SIG", pins: ["R1.2", "R2.1"] }, { net: "GND", pins: ["R2.2", "C1.2"] }],
+  });
+  const labelsBefore = store().netLabels.length;
+  const rm = run("remove_component", { component: "R2" });
+  ok(rm.ok && !store().components.some((c) => c.label === "R2"), "remove_component deletes the part");
+  ok(rm.data.netLabelsRemoved === 2 && store().netLabels.length === labelsBefore - 2, "its own net labels go with it");
+  const nets = run("get_netlist", {}).data.nets;
+  ok(!nets.some((n) => n.pins.some((p) => p.startsWith("R2."))), "no net mentions it any more");
+  ok(!run("remove_component", { component: "R2" }).ok, "removing a missing part is refused");
+
+  run("connect", { pins: ["R1.1", "C1.1"] });
+  const rn = run("rename_net", { net: "SIG", name: "SENSE" });
+  ok(rn.ok && rn.data.pins.join() === "R1.2", "a net left with one pin can still be renamed");
+}
+fresh();
+{
+  run("add_circuit", {
+    parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }],
+    connections: [{ net: "SIG", pins: ["R1.2", "R2.1"] }, { net: "GND", pins: ["R1.1", "R2.2"] }],
+  });
+  const rn = run("rename_net", { net: "sig", name: "SENSE" });
+  ok(rn.ok && rn.data.name === "SENSE" && rn.data.pins.join() === "R1.2,R2.1", "rename_net renames, case ignored on lookup");
+  ok(run("get_netlist", {}).data.nets.every((n) => n.name !== "SIG"), "the old name is gone");
+  const join = run("rename_net", { net: "SENSE", name: "gnd" });
+  ok(!join.ok && /join/.test(join.error), "renaming onto another net is refused");
+  ok(!run("rename_net", { net: "NOPE", name: "X" }).ok, "an unknown net is refused");
+  ok(!run("rename_net", { net: "SENSE", name: "  " }).ok, "an empty name is refused");
+}
+fresh();
+{
+  ok(!run("undo", {}).ok, "undo with nothing done is refused");
+  run("add_component", { part: "Resistor" });
+  run("add_component", { part: "Resistor" });
+  ok(store().components.length === 2, "two parts added");
+  ok(run("undo", {}).ok && store().components.length === 1, "undo takes back the last tool change");
+  ok(!run("undo", {}).ok, "a second undo is refused");
+  run("add_component", { part: "Resistor" });
+  store().updateComponentValue(store().components[0].id, "9K");
+  const n = store().components.length;
+  const u = run("undo", {});
+  ok(!u.ok && /someone else/.test(u.error) && store().components.length === n, "undo is refused after a user edit, and nothing changes");
+  run("set_value", { component: store().components[0].label, value: "9K" });
+  ok(run("set_value", { component: store().components[0].label, value: "9K" }).ok, "a no-op write succeeds");
+  ok(run("undo", {}).ok && store().components[0].value === "9K", "undoing a no-op write leaves the user's earlier edit alone");
+}
+
+console.log("\nplacing on the board");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }, { ref: "U1", part: "def-555" }] });
+  const rows = store().board.rows, cols = store().board.cols;
+  const p = run("place_on_board", { component: "R1", row: 2, col: 2 });
+  ok(p.ok && p.data.row === 2 && p.data.col === 2, "a resistor is placed");
+  ok(run("get_board_state", {}).data.placed.some((c) => c.label === "R1"), "board state shows it");
+  const clash = run("place_on_board", { component: "R2", row: 2, col: 2 });
+  ok(!clash.ok && /overlap R1/.test(clash.error), "an overlapping spot is refused");
+  ok(run("place_on_board", { component: "R2", row: 2, col: 4 }).ok, "a free spot is accepted");
+  const off = run("place_on_board", { component: "U1", row: rows - 1, col: cols - 1 });
+  ok(!off.ok && /off the/.test(off.error), "a spot that runs off the board is refused");
+  ok(run("place_on_board", { component: "R1", row: 6, col: 6 }).ok, "a placed part can be moved");
+  ok(!run("place_on_board", { component: "R1", row: -1, col: 0 }).ok, "a negative row is refused by the schema check");
+  ok(run("place_on_board", { component: "R1", row: 6, col: 6 }).ok, "placing where it already is is fine (not its own overlap)");
+}
+
 console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
