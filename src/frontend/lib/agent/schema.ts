@@ -10,6 +10,8 @@ export interface ToolDef {
   description: string;
   /** Read-only tools stay available when the user turns writing off. */
   readOnly: boolean;
+  /** Can run for minutes: the relay waits much longer for its answer. */
+  slow?: boolean;
   inputSchema: {
     type: "object";
     properties: Record<string, unknown>;
@@ -181,6 +183,18 @@ export const TOOL_DEFS: ToolDef[] = [
         baseRevision,
       },
       required: ["parts"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "run_auto_layout",
+    description:
+      "Run the editor's auto-layout: it arranges every unlocked part on the stripboard and plans the cuts and link wires so the board matches the schematic. Same solver as the Auto-layout button. Can take from seconds to minutes; the user sees its progress bar. Replaces the positions of unlocked parts, so ask before running it on a board the user has arranged by hand. Not available for boards with a pattern. One undo step.",
+    readOnly: false,
+    slow: true,
+    inputSchema: {
+      type: "object",
+      properties: { baseRevision },
       additionalProperties: false,
     },
   },

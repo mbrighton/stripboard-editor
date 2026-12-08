@@ -265,6 +265,31 @@ async function main() {
     await m.close();
   }
 
+  console.log("\na slow tool");
+  {
+    freshStore();
+    const p = freePort();
+    const e = await launch({ STRIPBOARD_MCP_PORT: String(p), STRIPBOARD_MCP_TIMEOUT_MS: "300", STRIPBOARD_MCP_SLOW_TIMEOUT_MS: "3000" });
+    const slowRun = async (name, args) => {
+      if (name === "run_auto_layout" || name === "get_netlist") await sleep(800);
+      return name === "run_auto_layout" ? { ok: true, revision: 1, data: { outcome: "ok", issues: [] } } : runTool(name, args);
+    };
+    const tab = new Bridge({ WebSocketImpl: OriginWs, run: slowRun, ports: [p], retryMs: 100 });
+    tab.start();
+    let paired;
+    await until(async () => !(paired = await e.client.callTool({ name: "pair_editor", arguments: { code: tab.code } })).isError);
+    ok(!paired.isError, "paired with a tab whose run() answers later");
+    const t0 = Date.now();
+    const layout = await e.client.callTool({ name: "run_auto_layout", arguments: {} });
+    ok(!layout.isError && JSON.parse(text(layout)).data.outcome === "ok" && Date.now() - t0 >= 700, "run_auto_layout waits for the slow answer");
+    const normal = await e.client.callTool({ name: "get_netlist", arguments: {} });
+    ok(normal.isError && /did not answer/.test(text(normal)), "an ordinary tool of the same duration times out");
+    const { tools } = await e.client.listTools();
+    ok(tools.some((t) => t.name === "run_auto_layout" && t.annotations.readOnlyHint === false), "run_auto_layout is listed, as a write");
+    tab.stop();
+    await e.close();
+  }
+
   console.log("\nwrong-code lockout");
   {
     const p = freePort();

@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { Bridge, type BridgeState, type SocketCtor } from "@/lib/agent/bridge";
 import type { CallResult } from "@/lib/agent/protocol";
 import { TOOL_DEFS } from "@/lib/agent/schema";
-import { canUndoAgentChange, runTool, setWritesAllowed } from "@/lib/agent/tools";
+import { canUndoAgentChange, isAsyncTool, runTool, runToolAsync, setWritesAllowed } from "@/lib/agent/tools";
 import { useProjectStore } from "@/store/useProjectStore";
 
 export interface ActivityEntry {
@@ -35,7 +35,7 @@ interface AgentState {
   disconnect: () => void;
   setReadOnly: (readOnly: boolean) => void;
   /** Runs a tool call and records it. The bridge calls this. */
-  run: (name: string, args: Record<string, unknown>) => CallResult;
+  run: (name: string, args: Record<string, unknown>) => CallResult | Promise<CallResult>;
   /** Takes back the newest change by the model, if nothing else has changed the design since. */
   undoLast: () => string | null;
   clearActivity: () => void;
@@ -92,28 +92,31 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   run: (name, args) => {
-    const result = runTool(name, args);
-    const write = WRITES.has(name) && name !== "undo";
-    const entry: ActivityEntry = {
-      id: nextId++,
-      at: Date.now(),
-      tool: name,
-      summary: describeCall(name, args),
-      ok: result.ok,
-      error: result.ok ? undefined : result.error,
-      write,
-      undone: false,
+    const record = (result: CallResult): CallResult => {
+      const write = WRITES.has(name) && name !== "undo";
+      const entry: ActivityEntry = {
+        id: nextId++,
+        at: Date.now(),
+        tool: name,
+        summary: describeCall(name, args),
+        ok: result.ok,
+        error: result.ok ? undefined : result.error,
+        write,
+        undone: false,
+      };
+      set((s) => {
+        let activity = s.activity;
+        // the model took back its own last change
+        if (name === "undo" && result.ok) {
+          const i = activity.findIndex((e) => e.write && e.ok && !e.undone);
+          if (i >= 0) activity = activity.map((e, j) => (j === i ? { ...e, undone: true } : e));
+        }
+        return { activity: [entry, ...activity].slice(0, MAX_ENTRIES), canUndoLast: canUndoAgentChange() };
+      });
+      return result;
     };
-    set((s) => {
-      let activity = s.activity;
-      // the model took back its own last change
-      if (name === "undo" && result.ok) {
-        const i = activity.findIndex((e) => e.write && e.ok && !e.undone);
-        if (i >= 0) activity = activity.map((e, j) => (j === i ? { ...e, undone: true } : e));
-      }
-      return { activity: [entry, ...activity].slice(0, MAX_ENTRIES), canUndoLast: canUndoAgentChange() };
-    });
-    return result;
+    // a slow tool is recorded when it ends
+    return isAsyncTool(name) ? runToolAsync(name, args).then(record) : record(runTool(name, args));
   },
 
   undoLast: () => {

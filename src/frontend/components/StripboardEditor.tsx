@@ -14,6 +14,7 @@ import { useBoardView } from "@/hooks/useBoardView";
 import AutoLayoutSettings from "./stripboard/AutoLayoutSettings";
 import ResizableSidebar from "./ResizableSidebar";
 import { track } from "@/lib/track";
+import { registerAutoLayout, type AutoLayoutOutcome } from "@/lib/agent/browser";
 import { LockIcon, UnlockIcon } from "./canvas/SelectionActionBar";
 import ViewMenu from "./stripboard/ViewMenu";
 import BoardPicker from "./stripboard/BoardPicker";
@@ -82,7 +83,18 @@ export default function StripboardEditor({ readOnly = false, hideSidebar = false
   // the finish event can report both without the run event being joinable.
   const autoStartRef = useRef(0);
   const autoShapeRef = useRef<Record<string, string | number>>({});
+  // An assistant that started the run is waiting for it to end (lib/agent)
+  const autoWaiterRef = useRef<((o: AutoLayoutOutcome) => void) | null>(null);
+  const autoIssuesRef = useRef<string[]>([]);
+  const settleAuto = (outcome: AutoLayoutOutcome["outcome"]) => {
+    const waiter = autoWaiterRef.current;
+    autoWaiterRef.current = null;
+    waiter?.({ outcome, issues: autoIssuesRef.current });
+    autoIssuesRef.current = [];
+  };
   useEffect(() => () => {
+    autoWaiterRef.current?.({ outcome: "cancelled", issues: [] });
+    autoWaiterRef.current = null;
     if (autoFinishMsgTimer.current) clearTimeout(autoFinishMsgTimer.current);
     if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
     autoRunIdRef.current++;
@@ -122,6 +134,7 @@ export default function StripboardEditor({ readOnly = false, hideSidebar = false
 
   /** How a solve ended, with what it was given and how long it took. */
   const trackAutoFinish = (outcome: string, extra?: Record<string, string | number>) => {
+    settleAuto(outcome === "ok" || outcome === "issues" || outcome === "cancelled" ? outcome : "failed");
     track("auto-layout-finish", {
       ...autoShapeRef.current,
       outcome,
@@ -157,6 +170,7 @@ export default function StripboardEditor({ readOnly = false, hideSidebar = false
     // Edits made while solving are kept: the result is applied on top of
     // the current state (parts that no longer exist are simply skipped).
     const applyBest = (result: AutoLayoutResult, meta?: { boards: number; orderings: number; drilled: boolean }) => {
+      autoIssuesRef.current = result.issues;
       trackAutoFinish(result.issues.length > 0 ? "issues" : "ok", {
         issues: result.issues.length,
         starved: result.starvedNetIds.length,
@@ -328,6 +342,30 @@ export default function StripboardEditor({ readOnly = false, hideSidebar = false
     // a single layout is one seed, not the engine's own portfolio
     worker.postMessage(engine === "v5" && !onlyIds ? { ...request, permutationIndex: seedBase } : request);
   };
+
+  // Lets an assistant start the same auto-layout as the button (lib/agent).
+  // The runner is registered once; it reads the latest render through refs.
+  const handleAutoLayoutRef = useRef(handleAutoLayout);
+  const placeableRef = useRef(0);
+  const patternedRef = useRef(false);
+  useEffect(() => {
+    handleAutoLayoutRef.current = handleAutoLayout;
+    placeableRef.current = components.filter((c) => !c.boardExcluded).length;
+    patternedRef.current = !!board.pattern;
+  });
+  useEffect(() => {
+    if (readOnly) return;
+    registerAutoLayout(async () => {
+      if (autoWorkersRef.current.length > 0 || autoWaiterRef.current) return "An auto-layout is already running; wait for it to end.";
+      if (patternedRef.current) return "Auto-layout works on a plain stripboard only; this board has a pattern.";
+      if (placeableRef.current < 2) return "There are fewer than two parts for the board; add parts first.";
+      return new Promise<AutoLayoutOutcome>((resolve) => {
+        autoWaiterRef.current = resolve;
+        handleAutoLayoutRef.current();
+      });
+    });
+    return () => registerAutoLayout(null);
+  }, [readOnly]);
 
   const { conflictCount, incompleteNets } = useStripSegments();
 

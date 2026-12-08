@@ -12,7 +12,8 @@ Module._resolveFilename = function (request, ...rest) {
 };
 
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
-const { runTool, getRevision } = require(path.join(OUT, "lib/agent/tools.js"));
+const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
+const { registerAutoLayout } = require(path.join(OUT, "lib/agent/browser.js"));
 const { TOOL_DEFS } = require(path.join(OUT, "lib/agent/schema.js"));
 
 let failed = 0;
@@ -282,5 +283,50 @@ fresh();
   ok(run("place_on_board", { component: "R1", row: 6, col: 6 }).ok, "placing where it already is is fine (not its own overlap)");
 }
 
+console.log("\nauto-layout, which only the open editor page can run");
+async function autoLayoutTests() {
+  fresh();
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "N", pins: ["R1.2", "R2.1"] }] });
+  const sync = run("run_auto_layout", {});
+  ok(!sync.ok && /runToolAsync/.test(sync.error), "the synchronous entry point refuses a slow tool");
+  const none = await runToolAsync("run_auto_layout", {});
+  ok(!none.ok && /not available/.test(none.error), "with no editor page registered it says so");
+
+  let calls = 0;
+  registerAutoLayout(async () => {
+    calls++;
+    store().pushSnapshot(); // the real applyAutoLayout also snapshots, then changes the board
+    store().placeOnBoard(store().components[0].id, { row: 1, col: 1 });
+    return { outcome: "issues", issues: ["Net N could not be completed"] };
+  });
+  const r0 = getRevision();
+  const done = await runToolAsync("run_auto_layout", { baseRevision: r0 });
+  ok(done.ok && done.data.outcome === "issues" && done.data.issues[0] === "Net N could not be completed", "an ended run reports its outcome and issues");
+  ok(done.data.board.placed.some((c) => c.label === "R1"), "and the board as it is afterwards");
+  ok(done.revision > r0, "the revision moves");
+  ok(runTool("undo", {}).ok && !store().components[0].boardPos, "the run can be undone as one change");
+
+  const stale = await runToolAsync("run_auto_layout", { baseRevision: r0 });
+  ok(!stale.ok && /changed since/.test(stale.error) && calls === 1, "a stale revision is refused before anything runs");
+  setWritesAllowed(false);
+  const ro = await runToolAsync("run_auto_layout", {});
+  setWritesAllowed(true);
+  ok(!ro.ok && /turned writing off/.test(ro.error) && calls === 1, "read-only mode refuses it");
+
+  registerAutoLayout(async () => "An auto-layout is already running; wait for it to end.");
+  const busy = await runToolAsync("run_auto_layout", {});
+  ok(!busy.ok && /already running/.test(busy.error), "the page can refuse, and its reason reaches the model");
+  registerAutoLayout(async () => ({ outcome: "cancelled", issues: [] }));
+  ok(/cancelled/.test((await runToolAsync("run_auto_layout", {})).error), "a cancelled run is an error");
+  registerAutoLayout(async () => ({ outcome: "failed", issues: [] }));
+  ok(/failed/.test((await runToolAsync("run_auto_layout", {})).error), "a failed run is an error");
+  registerAutoLayout(async () => { throw new Error("boom"); });
+  ok(/Internal error/.test((await runToolAsync("run_auto_layout", {})).error), "a throwing runner does not crash the tool");
+  registerAutoLayout(null);
+  ok((await runToolAsync("get_netlist", {})).ok, "other tools pass straight through runToolAsync");
+}
+
+autoLayoutTests().then(() => {
 console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
+});

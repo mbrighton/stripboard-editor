@@ -11,10 +11,12 @@ async function main() {
   const port = Number(process.env.STRIPBOARD_MCP_PORT);
   const extra = (process.env.STRIPBOARD_MCP_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const timeout = Number(process.env.STRIPBOARD_MCP_TIMEOUT_MS);
+  const slow = Number(process.env.STRIPBOARD_MCP_SLOW_TIMEOUT_MS);
   const relay = new Relay({
     ports: Number.isInteger(port) && port > 0 ? [port] : DEFAULT_PORTS,
     origins: [...DEFAULT_ORIGINS, ...extra],
     callTimeoutMs: timeout > 0 ? timeout : undefined,
+    slowTimeoutMs: slow > 0 ? slow : undefined,
   });
   await relay.start();
   const server = createServer(relay);

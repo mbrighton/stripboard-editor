@@ -22,6 +22,7 @@ import { getComponentPinPositions } from "@/components/stripboard/boardLayout";
 import { holeKey } from "@/components/stripboard/keys";
 import { GRID_SIZE } from "@/utils/schematicConstants";
 import { TOOL_DEFS } from "./schema";
+import { getAutoLayout } from "./browser";
 import { checkAgainst } from "./validate";
 
 export type ToolResult =
@@ -561,22 +562,66 @@ const WRITE: Record<string, (a: Args) => unknown> = {
 
 const DEFS = new Map(TOOL_DEFS.map((d) => [d.name, d]));
 
-export function runTool(name: string, args: Args = {}): ToolResult {
+/** Tools that wait on the page (a solver in a Web Worker), so they answer later. */
+const ASYNC: Record<string, (a: Args) => Promise<unknown>> = {
+  run_auto_layout: async () => {
+    const run = getAutoLayout();
+    if (!run) return fail("Auto-layout is not available: the editor's board view is not open here, or it cannot lay out this board (a board with a pattern is laid out by hand).");
+    const ended = await run();
+    if (typeof ended === "string") return fail(ended);
+    if (ended.outcome === "cancelled") return fail("The user cancelled the auto-layout.");
+    if (ended.outcome === "failed") return fail("Auto-layout failed. Nothing was changed.");
+    return { outcome: ended.outcome, issues: ended.issues, board: READ.get_board_state({}) };
+  },
+};
+export const isAsyncTool = (name: string) => name in ASYNC;
+
+/** What stops a call before it runs: an unknown tool, bad arguments, writing off, a stale revision. */
+function refusal(name: string, args: Args): { def: (typeof TOOL_DEFS)[number] } | { error: string } {
   const def = DEFS.get(name);
-  if (!def) return { ok: false, revision, error: `Unknown tool "${name}". Tools: ${[...DEFS.keys()].join(", ")}.` };
+  if (!def) return { error: `Unknown tool "${name}". Tools: ${[...DEFS.keys()].join(", ")}.` };
   const bad = checkAgainst(def.inputSchema, args);
-  if (bad) return { ok: false, revision, error: bad };
-  if (!def.readOnly && !writesAllowed) return { ok: false, revision, error: "The user has turned writing off in the editor, so the design cannot be changed. The read tools still work." };
+  if (bad) return { error: bad };
+  if (!def.readOnly && !writesAllowed) return { error: "The user has turned writing off in the editor, so the design cannot be changed. The read tools still work." };
   if (!def.readOnly && args.baseRevision !== undefined && args.baseRevision !== revision) {
-    return { ok: false, revision, error: `The design changed since revision ${args.baseRevision} (it is now ${revision}). Read it again with get_design_summary, then repeat the change if it still makes sense.` };
+    return { error: `The design changed since revision ${args.baseRevision} (it is now ${revision}). Read it again with get_design_summary, then repeat the change if it still makes sense.` };
   }
+  return { def };
+}
+
+const armUndo = (name: string, readOnly: boolean, before: number) => {
+  if (!readOnly && name !== "undo" && revision !== before) lastWrite = { revision, history: store()._history.length };
+};
+const asError = (e: unknown, name: string): ToolResult => {
+  if (e instanceof ToolError) return { ok: false, revision, error: e.message };
+  return { ok: false, revision, error: `Internal error in ${name}: ${e instanceof Error ? e.message : String(e)}` };
+};
+
+export function runTool(name: string, args: Args = {}): ToolResult {
+  if (isAsyncTool(name)) return { ok: false, revision, error: `${name} takes a while; it must be called through runToolAsync.` };
+  const r = refusal(name, args);
+  if ("error" in r) return { ok: false, revision, error: r.error };
   try {
     const before = revision;
-    const data = (def.readOnly ? READ : WRITE)[name](args);
-    if (!def.readOnly && name !== "undo" && revision !== before) lastWrite = { revision, history: store()._history.length };
+    const data = (r.def.readOnly ? READ : WRITE)[name](args);
+    armUndo(name, r.def.readOnly, before);
     return { ok: true, revision, data };
   } catch (e) {
-    if (e instanceof ToolError) return { ok: false, revision, error: e.message };
-    return { ok: false, revision, error: `Internal error in ${name}: ${e instanceof Error ? e.message : String(e)}` };
+    return asError(e, name);
+  }
+}
+
+/** Like runTool, and also runs the tools that wait on the page. */
+export async function runToolAsync(name: string, args: Args = {}): Promise<ToolResult> {
+  if (!isAsyncTool(name)) return runTool(name, args);
+  const r = refusal(name, args);
+  if ("error" in r) return { ok: false, revision, error: r.error };
+  try {
+    const before = revision;
+    const data = await ASYNC[name](args);
+    armUndo(name, r.def.readOnly, before);
+    return { ok: true, revision, data };
+  } catch (e) {
+    return asError(e, name);
   }
 }

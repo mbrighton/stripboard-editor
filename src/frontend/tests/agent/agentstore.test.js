@@ -78,6 +78,20 @@ fresh();
   ok(agent().run("add_component", { part: "Resistor" }).ok, "switching it off allows writes again");
 }
 
+console.log("\nslow tools");
+fresh();
+(async () => {
+  const { registerAutoLayout } = require(path.join(OUT, "lib/agent/browser.js"));
+  registerAutoLayout(async () => ({ outcome: "ok", issues: [] }));
+  const pending = agent().run("run_auto_layout", {});
+  ok(pending instanceof Promise, "a slow tool answers with a promise");
+  const r = await pending;
+  ok(r.ok && agent().activity[0].tool === "run_auto_layout" && agent().activity[0].write, "it is recorded in the feed when it ends");
+  registerAutoLayout(null);
+  const gone = await agent().run("run_auto_layout", {});
+  ok(!gone.ok && !agent().activity[0].ok, "a refusal is recorded as a failure");
+  fresh();
+})().then(() => {
 console.log("\nconnecting");
 fresh();
 {
@@ -100,3 +114,4 @@ fresh();
 
 console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
+});

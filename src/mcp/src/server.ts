@@ -35,7 +35,7 @@ const fromCall = (r: CallResult) =>
 
 export function createServer(relay: Relay): Server {
   const server = new Server({ name: "stripboard-editor", version: "0.1.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
-  const known = new Set(TOOL_DEFS.map((d) => d.name));
+  const known = new Map(TOOL_DEFS.map((d) => [d.name, d]));
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
@@ -57,8 +57,9 @@ export function createServer(relay: Relay): Server {
       const err = await relay.pair(args.code.trim());
       return err ? asResult(err, true) : asResult("Paired with the editor. Call get_design_summary to see the design.", false);
     }
-    if (!known.has(name)) return asResult(`Unknown tool "${name}".`, true);
-    return fromCall(await relay.call(name, args));
+    const def = known.get(name);
+    if (!def) return asResult(`Unknown tool "${name}".`, true);
+    return fromCall(await relay.call(name, args, def.slow ? relay.slowTimeoutMs : undefined));
   });
 
   return server;

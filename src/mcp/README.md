@@ -49,6 +49,7 @@ Then, in the client, ask it to connect to the editor and give it the pairing cod
 | `STRIPBOARD_MCP_PORT` | Listen on this one port. Default: the first free port in 47890-47899. The tab dials all of them. |
 | `STRIPBOARD_MCP_ORIGINS` | Extra page origins to accept, comma separated. Default: `https://stripboard-editor.com`, `http://localhost:3000`, `http://127.0.0.1:3000`. |
 | `STRIPBOARD_MCP_TIMEOUT_MS` | How long to wait for the tab to answer one call. Default 30000. |
+| `STRIPBOARD_MCP_SLOW_TIMEOUT_MS` | The same for slow tools (auto-layout). Default 600000. |
 
 ## Security
 

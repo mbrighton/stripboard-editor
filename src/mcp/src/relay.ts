@@ -13,6 +13,8 @@ export interface RelayOptions {
   ports?: number[];
   origins?: string[];
   callTimeoutMs?: number;
+  /** For tools marked slow (auto-layout). */
+  slowTimeoutMs?: number;
   log?: (line: string) => void;
 }
 
@@ -218,16 +220,15 @@ export class Relay {
     }
   }
 
-  call(name: string, args: Record<string, unknown>): Promise<CallResult> {
+  call(name: string, args: Record<string, unknown>, timeoutMs = this.opts.callTimeoutMs ?? 30_000): Promise<CallResult> {
     if (this.problem) return Promise.resolve({ ok: false, error: this.problem });
     const ws = this.tab;
     if (!ws) return Promise.resolve({ ok: false, error: "No editor is paired. Ask the user for the pairing code in the editor's Connect agent panel, then call pair_editor with it." });
     const id = this.nextId++;
-    const timeoutMs = this.opts.callTimeoutMs ?? 30_000;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        resolve({ ok: false, error: `The editor did not answer within ${Math.round(timeoutMs / 1000)} seconds. A tab in the background may be paused: ask the user to bring it to the front. The change may still have been made; read the design before repeating it.` });
+        resolve({ ok: false, error: `The editor did not answer within ${timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} minutes` : `${Math.round(timeoutMs / 1000)} seconds`}. A tab in the background may be paused: ask the user to bring it to the front. The change may still have been made; read the design before repeating it.` });
       }, timeoutMs);
       this.pending.set(id, { resolve, timer });
       try {
@@ -238,6 +239,10 @@ export class Relay {
         resolve({ ok: false, error: "Could not reach the editor tab." });
       }
     });
+  }
+
+  get slowTimeoutMs(): number {
+    return this.opts.slowTimeoutMs ?? 600_000;
   }
 
   async close(): Promise<void> {
