@@ -21,6 +21,7 @@
   },
   "files": [
     "../../lib/agent/tools.ts",
-    "../../lib/agent/bridge.ts"
+    "../../lib/agent/bridge.ts",
+    "../../store/useAgentStore.ts"
   ]
 }

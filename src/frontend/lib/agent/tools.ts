@@ -62,6 +62,10 @@ export const setWritesAllowed = (allowed: boolean) => { writesAllowed = allowed;
 // can tell whether anyone else has touched the design since.
 let lastWrite: { revision: number; history: number } | null = null;
 
+/** Whether `undo` would take back the tools' last change (nothing else has touched the design since). */
+export const canUndoAgentChange = () =>
+  lastWrite !== null && lastWrite.revision === revision && lastWrite.history === useProjectStore.getState()._history.length;
+
 // ── Looking things up ────────────────────────────────
 
 const AUTO_NET = /^net\d+$/i;

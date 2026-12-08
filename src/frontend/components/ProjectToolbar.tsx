@@ -12,6 +12,8 @@ import ThemeToggle from "./ThemeToggle";
 import PrintPreview from "./print/PrintPreview";
 import AuthModal from "./AuthModal";
 import ProjectNotesPanel from "./ProjectNotesPanel";
+import AgentPanel from "./AgentPanel";
+import { useAgentStore } from "@/store/useAgentStore";
 import ExportMenu from "./ExportMenu";
 import { Dropdown, DropdownItem } from "./ToolbarDropdown";
 import BranchChip from "./branches/BranchChip";
@@ -103,6 +105,10 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
   const [showPrint, setShowPrint] = useState(false);
   const [showSaveNotice, setShowSaveNotice] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
+  const [showAgent, setShowAgent] = useState(false);
+  const agentState = useAgentStore((s) => s.state);
+  // Leaving the editor ends the link, so an assistant never keeps editing a page the user has left
+  useEffect(() => () => useAgentStore.getState().disconnect(), []);
   const hasShownSaveNotice = useRef(false);
 
   // Auth state
@@ -369,6 +375,16 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
           >
             Notes
           </button>
+          <button
+            onClick={() => setShowAgent((s) => !s)}
+            className={`px-3.5 py-1.5 rounded transition-all text-sm text-white inline-flex items-center gap-1.5 ${
+              showAgent ? "bg-white/25" : "bg-white/10 hover:bg-white/20"
+            }`}
+            title="Work on this design with an AI assistant"
+          >
+            {agentState === "paired" && <span className="w-2 h-2 rounded-full bg-green-400" aria-hidden />}
+            Agent
+          </button>
           <FeedbackButton
             onClick={() => { track("print-open", { source: "edit" }); setShowPrint(true); }}
             label="Print"
@@ -425,6 +441,9 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
 
       {/* Description and notes drawer */}
       {showNotes && <ProjectNotesPanel onClose={() => setShowNotes(false)} />}
+
+      {/* AI assistant link */}
+      {showAgent && <AgentPanel onClose={() => setShowAgent(false)} />}
 
       {/* Share panel */}
       {showShare && editUuid && viewUuid && (
