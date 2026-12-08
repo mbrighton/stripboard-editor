@@ -18,7 +18,7 @@ export type CallResult =
 // Pairing proves knowledge of a secret code in both directions and never
 // sends the code. The tab says hello with a random nonce; the relay, once the
 // user has given the model the code, sends its own nonce and a proof
-// HMAC-SHA256(key: code, "relay|<relay nonce>|<tab nonce>"). The tab checks
+// HMAC-SHA256(key: code, "relay|<port>|<relay nonce>|<tab nonce>"). The tab checks
 // it, and answers with its own proof ("tab|...") which the relay checks
 // before it binds the tab. Neither side runs or sends a call before that.
 //
@@ -29,7 +29,12 @@ export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 export const CODE_LENGTH = 16;
 
 /** The proof message for one side: role is "relay" or "tab". */
-export const proofMessage = (role: "relay" | "tab", relayNonce: string, tabNonce: string) => `${role}|${relayNonce}|${tabNonce}`;
+// `port` is the relay port this link runs over: the tab uses the port it
+// dialled, the relay the port it listens on. A program that sits between the
+// two on another port and forwards the proofs changes the port, so the proofs
+// no longer match and neither side accepts.
+export const proofMessage = (role: "relay" | "tab", port: number, relayNonce: string, tabNonce: string) =>
+  `${role}|${port}|${relayNonce}|${tabNonce}`;
 
 /** The code as typed or pasted: case, spaces and dashes do not matter. */
 export const normalizeCode = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();

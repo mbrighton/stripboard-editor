@@ -144,8 +144,8 @@ export class Bridge {
       let tabProof = "";
       try {
         good = typeof msg.nonce === "string" && typeof msg.proof === "string" &&
-          msg.proof === (await hmacHex(this.code, proofMessage("relay", msg.nonce, nonce)));
-        if (good) tabProof = await hmacHex(this.code, proofMessage("tab", msg.nonce, nonce));
+          msg.proof === (await hmacHex(this.code, proofMessage("relay", port, msg.nonce, nonce)));
+        if (good) tabProof = await hmacHex(this.code, proofMessage("tab", port, msg.nonce, nonce));
       } catch { /* no crypto available: never pair */ }
       if (this.stopped || this.paired || !this.sockets.has(port)) return;
       if (!good) {

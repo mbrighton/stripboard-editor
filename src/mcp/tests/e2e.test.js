@@ -71,8 +71,8 @@ function rawTab(port, origin = ORIGIN) {
       const msg = JSON.parse(m.toString());
       t.messages.push(msg);
       if (msg.type === "pair") {
-        const good = msg.proof === hmac(t.code, `relay|${msg.nonce}|${t.nonce}`);
-        ws.send(JSON.stringify(good ? { type: "accepted", proof: t.forgeProof ?? hmac(t.code, `tab|${msg.nonce}|${t.nonce}`) } : { type: "rejected" }));
+        const good = msg.proof === hmac(t.code, `relay|${port}|${msg.nonce}|${t.nonce}`);
+        ws.send(JSON.stringify(good ? { type: "accepted", proof: t.forgeProof ?? hmac(t.code, `tab|${port}|${msg.nonce}|${t.nonce}`) } : { type: "rejected" }));
       }
     });
     ws.on("close", () => { t.closed = true; });
@@ -196,7 +196,7 @@ async function main() {
     ws.send(JSON.stringify({ type: "paired" }));
     ws.send(JSON.stringify({ type: "call", id: 2, name: "add_component", args: { part: "Resistor" } }));
     const guess = "ABCDEFGHJKLMNPQR";
-    ws.send(JSON.stringify({ type: "pair", nonce: "ab".repeat(16), proof: hmac(guess, `relay|${"ab".repeat(16)}|${tn}`) }));
+    ws.send(JSON.stringify({ type: "pair", nonce: "ab".repeat(16), proof: hmac(guess, `relay|${p}|${"ab".repeat(16)}|${tn}`) }));
     ws.send(JSON.stringify({ type: "call", id: 3, name: "add_component", args: { part: "Resistor" } }));
     await sleep(300);
     ok(store().components.length === 0 && tab.state === "waiting", "calls are ignored without a valid proof, and the tab stays unpaired");
@@ -205,10 +205,10 @@ async function main() {
     for (let i = 0; i < 4; i++) ws.send(JSON.stringify({ type: "pair", nonce: "cd".repeat(16), proof: "00" }));
     ok(await until(() => codes.length === 1) && tab.code !== original, "five wrong proofs make the tab show a new code");
     const rn = "ef".repeat(16);
-    ws.send(JSON.stringify({ type: "pair", nonce: rn, proof: hmac(tab.code, `relay|${rn}|${tn}`) }));
+    ws.send(JSON.stringify({ type: "pair", nonce: rn, proof: hmac(tab.code, `relay|${p}|${rn}|${tn}`) }));
     ok(await until(() => tab.state === "paired"), "a proof from the real code pairs");
     const acc = seen.find((m) => m.type === "accepted");
-    ok(acc && acc.proof === hmac(tab.code, `tab|${rn}|${tn}`), "the tab proves the code back");
+    ok(acc && acc.proof === hmac(tab.code, `tab|${p}|${rn}|${tn}`), "the tab proves the code back");
     ws.send(JSON.stringify({ type: "call", id: 4, name: "add_component", args: { part: "Resistor" } }));
     ok(await until(() => store().components.length === 1), "calls then run");
     tab.stop();
@@ -234,6 +234,35 @@ async function main() {
     await d.client.callTool({ name: "get_netlist", arguments: {} });
     ok(real.messages.some((m) => m.type === "call") && !fake.messages.some((m) => m.type === "call"), "calls go to the tab that proved the code, not the one that forged it");
     await d.close();
+  }
+
+  console.log("\na program in the middle");
+  {
+    freshStore();
+    const relayPort = freePort();
+    const proxyPort = freePort();
+    const m = await launch({ STRIPBOARD_MCP_PORT: String(relayPort) });
+    // The tab dials the proxy; the proxy dials the real relay as if it were the tab and forwards every frame unchanged.
+    const proxy = new WebSocketServer({ host: "127.0.0.1", port: proxyPort });
+    proxy.on("connection", (toTab) => {
+      const toRelay = new WebSocket(`ws://127.0.0.1:${relayPort}`, { origin: ORIGIN });
+      const queue = [];
+      toRelay.on("open", () => queue.splice(0).forEach((f) => toRelay.send(f)));
+      toTab.on("message", (f) => (toRelay.readyState === 1 ? toRelay.send(f.toString()) : queue.push(f.toString())));
+      toRelay.on("message", (f) => toTab.send(f.toString()));
+      toTab.on("close", () => toRelay.close());
+    });
+    const tab = tabFor(proxyPort);
+    tab.start();
+    await sleep(300);
+    const r = await m.client.callTool({ name: "pair_editor", arguments: { code: tab.code } });
+    ok(r.isError && /No editor tab shows that code/.test(text(r)), "the relay will not bind a tab whose proofs were forwarded across ports");
+    ok(tab.state === "waiting", "the tab does not accept the relay's proof either");
+    const call = await m.client.callTool({ name: "get_netlist", arguments: {} });
+    ok(call.isError && /No editor is paired/.test(text(call)), "nothing can be run through the proxy");
+    tab.stop();
+    proxy.close();
+    await m.close();
   }
 
   console.log("\nwrong-code lockout");

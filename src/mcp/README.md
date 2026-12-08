@@ -55,7 +55,9 @@ Then, in the client, ask it to connect to the editor and give it the pairing cod
 - Listens on `127.0.0.1` only. A page from any other origin, or a client that sends no origin, is refused.
 - One tab at a time, bound by the pairing code. Five wrong codes lock pairing for a minute.
 - The code carries 80 bits and never leaves the tab or the relay. Both sides prove they know it with HMAC-SHA256 over fresh nonces, in both directions: the tab checks the relay's proof, and the relay checks the tab's, before anything runs. A program that only listens on a relay port cannot drive the editor. A program that fakes an origin cannot pair, and any proof it is sent is useless for guessing the code offline, because 80 bits is out of reach.
+- The proofs also cover the relay port. A program that listens on another port and forwards the handshake to the real relay (a relay-in-the-middle) changes the port, so neither side accepts.
 - Five wrong proofs make the tab show a new code, so a confused user gets a fresh one.
+- Calls and results are not signed with a session key. A program that could take over the very same `127.0.0.1` port the relay uses could still read the link; the OS does not allow two listeners on one port.
 - Anything running as the same user on this machine can still open the relay's port; the code is what stops it pairing.
 - Logs go to stderr. stdout carries the MCP protocol, so nothing may write to it.
 - Browser notes: Chrome and Firefox allow an HTTPS page to open `ws://127.0.0.1`; Chrome may ask for local-network permission. Safari blocks it, so Safari users run the editor locally.

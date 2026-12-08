@@ -174,6 +174,8 @@ export class Relay {
     if (!isCode(code)) return "That is not a pairing code. It is 16 letters and digits, shown in groups of four (like ABCD-EFGH-JKMN-PQRS) in the editor's Connect agent panel.";
     if (this.waiting.size === 0) return "No editor tab is waiting. Ask the user to open the editor and choose Connect agent, then try again.";
     if (this.pairing) return "A pairing attempt is already in progress. Try again in a moment.";
+    const port = this.port;
+    if (port === null) return this.problem ?? "The relay is not listening.";
     this.pairing = true;
     try {
       const tries = [...this.waiting].map(
@@ -187,10 +189,10 @@ export class Relay {
             };
             // the tab must prove the code too: a bare "accepted" binds nothing
             const relayNonce = randomBytes(16).toString("hex");
-            const expected = hmac(code, proofMessage("tab", relayNonce, nonce));
+            const expected = hmac(code, proofMessage("tab", port, relayNonce, nonce));
             this.answers.set(ws, (accepted, proof) => done(accepted && same(proof, expected)));
             try {
-              this.send(ws, { type: "pair", nonce: relayNonce, proof: hmac(code, proofMessage("relay", relayNonce, nonce)) });
+              this.send(ws, { type: "pair", nonce: relayNonce, proof: hmac(code, proofMessage("relay", port, relayNonce, nonce)) });
             } catch {
               done(false);
             }
