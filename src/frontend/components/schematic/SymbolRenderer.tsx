@@ -36,7 +36,7 @@ function rotatePoint(x: number, y: number, rotation: 0 | 90 | 180 | 270): { x: n
 }
 
 /** Apply mirror (flip X) then rotation to a point */
-function transformPoint(x: number, y: number, rotation: 0 | 90 | 180 | 270, mirrored: boolean): { x: number; y: number } {
+export function transformPoint(x: number, y: number, rotation: 0 | 90 | 180 | 270, mirrored: boolean): { x: number; y: number } {
   const mx = mirrored ? -x : x;
   return rotatePoint(mx, y, rotation);
 }

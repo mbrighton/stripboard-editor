@@ -1,0 +1,486 @@
+// The agent tools, run against the live project store. Everything an LLM
+// client may do to a design goes through runTool(): arguments are checked,
+// a write is refused when the design moved on since the caller last looked,
+// and a write that fails halfway is rolled back so the design is never left
+// half-edited. One tool call is one undo step.
+//
+// Parts and pins are named the way a person reads a schematic ("R1", "Q1.B").
+// Connections are made with net labels on the pins, which join by name, so
+// nothing here routes wires or touches coordinates except to find a free spot.
+
+import type { Component, ComponentDef, Net, NetLabelKind } from "@/types";
+import { useProjectStore } from "@/store/useProjectStore";
+import { defaultPackageId, packageOptions } from "@/components/stripboard/packageBodies";
+import { resolveComponentDef } from "@/utils/resolveComponentDef";
+import { getSymbolDef } from "@/data/symbolDefs";
+import { transformPoint } from "@/components/schematic/SymbolRenderer";
+import { findFreeSpot, partBox, schematicPinPoints, type Box } from "@/components/schematic/schematicGeometry";
+import { netLabelBounds } from "@/components/schematic/SchematicNetLabel";
+import { nextNetName } from "@/utils/netColors";
+import { GRID_SIZE } from "@/utils/schematicConstants";
+import { TOOL_DEFS } from "./schema";
+import { checkAgainst } from "./validate";
+
+export type ToolResult =
+  | { ok: true; revision: number; data: unknown }
+  | { ok: false; revision: number; error: string };
+
+type Args = Record<string, unknown>;
+type Pt = { x: number; y: number };
+
+class ToolError extends Error {}
+const fail = (message: string): never => {
+  throw new ToolError(message);
+};
+
+const store = () => useProjectStore.getState();
+
+// ── Revision ─────────────────────────────────────────
+
+// Counts changes to the design itself (not to selection, view or history), so
+// a caller can tell that the user edited since it last looked. Kept here, not
+// in the project, so nothing about it is ever saved.
+let revision = 0;
+useProjectStore.subscribe((s, p) => {
+  if (
+    s.components !== p.components || s.schematicWires !== p.schematicWires || s.netLabels !== p.netLabels ||
+    s.netAssignments !== p.netAssignments || s.board !== p.board || s.componentDefs !== p.componentDefs ||
+    s.name !== p.name
+  ) revision++;
+});
+export const getRevision = () => revision;
+
+// ── Looking things up ────────────────────────────────
+
+const AUTO_NET = /^net\d+$/i;
+const pinKey = (componentId: string, pinId: string) => `${componentId}:${pinId}`;
+const list = (items: string[], max = 12) =>
+  items.length > max ? `${items.slice(0, max).join(", ")} and ${items.length - max} more` : items.join(", ");
+
+interface Scored { def: ComponentDef; score: number }
+
+function searchDefs(query: string): Scored[] {
+  const q = query.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  const out: Scored[] = [];
+  for (const def of store().componentDefs) {
+    const name = def.name.toLowerCase();
+    const hay = [name, def.id.toLowerCase(), ...(def.aliases ?? []).map((a) => a.toLowerCase()), (def.description ?? "").toLowerCase()].join(" ");
+    let score = 0;
+    if (def.id.toLowerCase() === q) score = 100;
+    else if (name === q) score = 90;
+    else if (name.startsWith(q)) score = 60;
+    else if (words.length > 0 && words.every((w) => hay.includes(w))) score = 30;
+    // presets with no library group are building blocks, not parts to pick
+    if (score > 0 && def.group === "" && score < 100) continue;
+    if (score > 0) out.push({ def, score });
+  }
+  return out.sort((a, b) => b.score - a.score || a.def.name.localeCompare(b.def.name));
+}
+
+function resolveDef(query: string): ComponentDef {
+  const found = searchDefs(query);
+  const best = found[0];
+  if (!best) return fail(`No part matches "${query}". Use search_parts to look one up.`);
+  const rivals = found.filter((f) => f.score === best.score);
+  if (rivals.length === 1 && (found.length === 1 || best.score > found[1].score)) return best.def;
+  return fail(`"${query}" matches several parts: ${list(rivals.map((f) => `${f.def.id} (${f.def.name})`), 8)}. Use one of those ids.`);
+}
+
+function resolveComponent(ref: string): Component {
+  const q = ref.trim().toLowerCase();
+  const hits = store().components.filter((c) => c.label.toLowerCase() === q || c.id === ref);
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) return fail(`Several parts are labelled "${ref}" (${hits.length}); rename one first.`);
+  return fail(`No part is labelled "${ref}". Parts: ${list(store().components.map((c) => c.label).sort())}.`);
+}
+
+function defOf(comp: Component): ComponentDef {
+  return resolveComponentDef(comp, store().componentDefs) ?? fail(`${comp.label} has no part definition.`);
+}
+
+interface PinRef { comp: Component; pinId: string; pinName: string }
+
+function parsePin(text: string): PinRef {
+  const dot = text.indexOf(".");
+  if (dot < 1 || dot === text.length - 1) return fail(`"${text}" is not a pin reference. Write it as "<label>.<pin>", for example "R1.2" or "Q1.B".`);
+  const comp = resolveComponent(text.slice(0, dot));
+  const want = text.slice(dot + 1).trim();
+  const pins = defOf(comp).pins;
+  const byId = pins.find((p) => p.id === want);
+  if (byId) return { comp, pinId: byId.id, pinName: byId.name };
+  const byName = pins.filter((p) => p.name.toLowerCase() === want.toLowerCase());
+  if (byName.length === 1) return { comp, pinId: byName[0].id, pinName: byName[0].name };
+  if (byName.length > 1) return fail(`${comp.label} has several pins named "${want}" (ids ${byName.map((p) => p.id).join(", ")}); use the id.`);
+  return fail(`${comp.label} has no pin "${want}". Its pins: ${pins.map((p) => `${p.id} (${p.name})`).join(", ")}.`);
+}
+
+const pinText = (comp: Component, pinId: string) =>
+  `${comp.label}.${defOf(comp).pins.find((p) => p.id === pinId)?.name ?? pinId}`;
+
+function netOfPin(componentId: string, pinId: string): Net | undefined {
+  const s = store();
+  const a = s.netAssignments.find((x) => x.componentId === componentId && x.pinId === pinId);
+  return a ? s.nets.find((n) => n.id === a.netId) : undefined;
+}
+
+function pinsOfNet(netId: string): Set<string> {
+  return new Set(store().netAssignments.filter((a) => a.netId === netId).map((a) => pinKey(a.componentId, a.pinId)));
+}
+
+function describeKey(key: string): string {
+  const [componentId, pinId] = key.split(":");
+  const comp = store().components.find((c) => c.id === componentId);
+  return comp ? pinText(comp, pinId) : key;
+}
+
+// ── Placing ──────────────────────────────────────────
+
+/** Where a new part goes: free of every part, wire and flag, a grid step clear, so it joins no net by accident. */
+function freeSpot(symbolId: string, rotation: 0 | 90 | 180 | 270): Pt {
+  const s = store();
+  const obstacles: Box[] = [
+    ...s.components.flatMap((c) => {
+      const def = resolveComponentDef(c, s.componentDefs);
+      if (!def) return [];
+      const b = partBox(def.symbol, c.schematicRotation ?? 0, c.schematicMirrored ?? false);
+      return [{ minX: c.schematicPos.x + b.minX, minY: c.schematicPos.y + b.minY, maxX: c.schematicPos.x + b.maxX, maxY: c.schematicPos.y + b.maxY }];
+    }),
+    ...s.schematicWires.map((w) => ({
+      minX: Math.min(w.start.x, w.end.x), minY: Math.min(w.start.y, w.end.y),
+      maxX: Math.max(w.start.x, w.end.x), maxY: Math.max(w.start.y, w.end.y),
+    })),
+    ...s.netLabels.map(netLabelBounds),
+  ];
+  const all = obstacles.length > 0
+    ? { minX: Math.min(...obstacles.map((o) => o.minX)), minY: Math.min(...obstacles.map((o) => o.minY)), maxX: Math.max(...obstacles.map((o) => o.maxX)), maxY: Math.max(...obstacles.map((o) => o.maxY)) }
+    : { minX: 0, minY: 0, maxX: 400, maxY: 400 };
+  const cx = (all.minX + all.maxX) / 2;
+  const cy = (all.minY + all.maxY) / 2;
+  const view = { minX: cx - 600, maxX: cx + 600, minY: cy - 400, maxY: cy + 400 };
+  return findFreeSpot(partBox(symbolId, rotation, false), obstacles, view, GRID_SIZE).at;
+}
+
+// ── Net labels ───────────────────────────────────────
+
+function labelKindFor(name: string): NetLabelKind {
+  const existing = store().netLabels.find((l) => l.name === name);
+  if (existing) return existing.kind;
+  if (/^(gnd|agnd|dgnd|pgnd|vss|0v)$/i.test(name)) return "gnd";
+  if (/^([+-]?\d+(\.\d+)?v\d*|vcc|vdd|vin|vbat|vbus|v\+|vee)$/i.test(name)) return "power";
+  return "label";
+}
+
+/** The rotation that points a label's glyph along `dir`: a ground flag points down at 0, the others up. */
+function labelRotation(kind: NetLabelKind, dir: Pt): 0 | 90 | 180 | 270 {
+  if (kind === "gnd") return dir.y > 0 ? 0 : dir.x < 0 ? 90 : dir.y < 0 ? 180 : 270;
+  return dir.y < 0 ? 0 : dir.x > 0 ? 90 : dir.y > 0 ? 180 : 270;
+}
+
+/** Where a pin's wire connects, and which way the pin points out of its part. */
+function pinSite(comp: Component, pinId: string): { at: Pt; dir: Pt } {
+  const s = store();
+  const at = schematicPinPoints([comp], s.componentDefs).find((p) => p.pinId === pinId);
+  if (!at) return fail(`${comp.label} has no schematic pin ${pinId}.`);
+  const stub = getSymbolDef(defOf(comp).symbol)?.pins.find((p) => p.pinId === pinId);
+  let dx = 1, dy = 0;
+  if (stub) {
+    const rot = comp.schematicRotation ?? 0;
+    const mir = comp.schematicMirrored ?? false;
+    const a = transformPoint(stub.stubStart.x, stub.stubStart.y, rot, mir);
+    const b = transformPoint(stub.stubEnd.x, stub.stubEnd.y, rot, mir);
+    dx = b.x - a.x;
+    dy = b.y - a.y;
+  }
+  const dir = Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) };
+  return { at: { x: at.x, y: at.y }, dir };
+}
+
+function freshNetName(): string {
+  const s = store();
+  const taken = new Set([...s.nets.map((n) => n.name), ...s.netLabels.map((l) => l.name)]);
+  let name = nextNetName(s.nets);
+  for (let i = 1; taken.has(name); i++) name = `net${s.nets.length + i}`;
+  return name;
+}
+
+function connectPins(pinTexts: string[], netArg?: string): { net: string; pins: string[] } {
+  const seen = new Set<string>();
+  const pins = pinTexts.map(parsePin).filter((p) => !seen.has(pinKey(p.comp.id, p.pinId)) && seen.add(pinKey(p.comp.id, p.pinId)));
+  if (pins.length === 0) return fail("No pins given.");
+  const requested = new Set(pins.map((p) => pinKey(p.comp.id, p.pinId)));
+  const arg = netArg?.trim();
+  if (pins.length < 2 && !arg) return fail("Give at least two pins, or one pin and a net name.");
+
+  const s = store();
+  const existingNames = [...s.nets.map((n) => n.name), ...s.netLabels.map((l) => l.name)];
+  const canon = (n: string) => existingNames.find((x) => x.toLowerCase() === n.toLowerCase()) ?? n;
+  const startNets = pins.map((p) => netOfPin(p.comp.id, p.pinId));
+  const realNames = [...new Set(startNets.filter((n): n is Net => !!n && !AUTO_NET.test(n.name)).map((n) => n.name))];
+  const shortMsg = (names: string[]) =>
+    `That would short differently named nets together (${names.join(" and ")}). Disconnect or rename one first.`;
+
+  let name: string;
+  if (arg) {
+    name = canon(arg);
+    const clash = realNames.filter((n) => n !== name);
+    if (clash.length > 0) return fail(shortMsg([name, ...clash]));
+  } else {
+    if (realNames.length > 1) return fail(shortMsg(realNames));
+    name = realNames[0] ?? startNets.find((n) => n)?.name ?? freshNetName();
+  }
+
+  // What the joined net may contain afterwards: the nets the pins start on,
+  // any net already carrying the name, and the pins themselves.
+  const allowed = new Set(requested);
+  for (const n of startNets) if (n) pinsOfNet(n.id).forEach((k) => allowed.add(k));
+  for (const n of s.nets) if (n.name === name) pinsOfNet(n.id).forEach((k) => allowed.add(k));
+
+  const kind = labelKindFor(name);
+  const handled = new Set<string>();
+  for (const p of pins) {
+    const now = netOfPin(p.comp.id, p.pinId);
+    if (now && handled.has(now.id)) continue;
+    const bound = !!now && now.name === name && store().netLabels.some((l) => l.name === name);
+    if (!bound) {
+      const { at, dir } = pinSite(p.comp, p.pinId);
+      if (!store().netLabels.some((l) => l.name === name && l.pos.x === at.x && l.pos.y === at.y)) {
+        store().addNetLabel(kind, at, name, labelRotation(kind, dir));
+      }
+    }
+    const after = netOfPin(p.comp.id, p.pinId);
+    if (after) handled.add(after.id);
+  }
+
+  const finals = pins.map((p) => netOfPin(p.comp.id, p.pinId));
+  const first = finals[0];
+  if (!first || finals.some((n) => n?.id !== first.id)) {
+    const apart = pins.filter((_, i) => finals[i]?.id !== first?.id).map((p) => pinText(p.comp, p.pinId));
+    return fail(`Could not join ${list(apart)} to ${pinText(pins[0].comp, pins[0].pinId)}.`);
+  }
+  const members = [...pinsOfNet(first.id)];
+  const extra = members.filter((k) => !allowed.has(k));
+  if (extra.length > 0) return fail(`Joining those pins would also pull in ${list(extra.map(describeKey))}, which they were not asked to connect to (a wire or label touches them).`);
+  return { net: first.name, pins: members.map(describeKey).sort() };
+}
+
+// ── Editing ──────────────────────────────────────────
+
+/** Runs a change as one undo step; if it throws, puts the design back exactly as it was. */
+function mutate<T>(fn: () => T): T {
+  let result: T | undefined;
+  let error: unknown = null;
+  store().transact(() => {
+    try {
+      result = fn();
+    } catch (e) {
+      error = e;
+    }
+  });
+  if (error) {
+    store().undo();
+    useProjectStore.setState({ _redoStack: [], canRedo: false });
+    throw error;
+  }
+  return result as T;
+}
+
+function checkPackage(def: ComponentDef, pkg: string): void {
+  const ids = packageOptions(def).map((o) => o.id);
+  if (!ids.includes(pkg)) {
+    fail(ids.length === 0 ? `${def.name} has no package choices.` : `${def.name} offers these packages: ${ids.join(", ")}; not "${pkg}".`);
+  }
+}
+
+interface PartSpec { ref?: string; part: string; value?: string; package?: string; rotation?: 0 | 90 | 180 | 270 }
+
+/** Everything that can be wrong with a part, found before anything is changed. */
+function checkPart(spec: PartSpec, taken: Set<string>): ComponentDef {
+  const def = resolveDef(spec.part);
+  if (spec.value !== undefined && spec.value !== "" && !def.hasValue) fail(`${def.name} carries no value.`);
+  if (spec.package) checkPackage(def, spec.package);
+  if (spec.ref) {
+    const label = spec.ref.trim();
+    if (!label) fail("A label cannot be empty.");
+    if (taken.has(label.toLowerCase())) fail(`A part is already labelled "${label}".`);
+    taken.add(label.toLowerCase());
+  }
+  return def;
+}
+
+function placePart(spec: PartSpec, def: ComponentDef): string {
+  const s = store();
+  const rotation = spec.rotation ?? 0;
+  const id = s.addComponent(def.id, freeSpot(def.symbol, rotation));
+  for (let i = 0; i < rotation / 90; i++) store().rotateSchematicComponent(id);
+  if (spec.ref) store().updateLabel(id, spec.ref.trim());
+  if (spec.value) store().updateComponentValue(id, spec.value);
+  if (spec.package) store().setComponentPackage(id, spec.package, "one");
+  return id;
+}
+
+const labelsTaken = () => new Set(store().components.map((c) => c.label.toLowerCase()));
+
+// ── Reading ──────────────────────────────────────────
+
+function partView(c: Component) {
+  const def = defOf(c);
+  return {
+    label: c.label,
+    part: def.name,
+    partId: c.defId,
+    value: c.value ?? null,
+    package: c.package ?? defaultPackageId(def, c.value),
+    onBoard: !!c.boardPos,
+  };
+}
+
+function netViews() {
+  const s = store();
+  return s.nets
+    .map((n) => ({ name: n.name, pins: [...pinsOfNet(n.id)].map(describeKey).sort() }))
+    .filter((n) => n.pins.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function unconnectedPins(): string[] {
+  const s = store();
+  const connected = new Set(s.netAssignments.map((a) => pinKey(a.componentId, a.pinId)));
+  return s.components
+    .flatMap((c) => defOf(c).pins.filter((p) => !connected.has(pinKey(c.id, p.id))).map((p) => `${c.label}.${p.name}`))
+    .sort();
+}
+
+const READ: Record<string, (a: Args) => unknown> = {
+  get_design_summary: () => {
+    const s = store();
+    return {
+      name: s.name,
+      parts: s.components.map(partView),
+      nets: netViews(),
+      unconnectedPins: unconnectedPins(),
+    };
+  },
+
+  list_components: () =>
+    store().components.map((c) => {
+      const def = defOf(c);
+      return {
+        ...partView(c),
+        packageChoices: packageOptions(def).map((o) => o.id),
+        pins: def.pins.map((p) => ({ id: p.id, name: p.name, net: netOfPin(c.id, p.id)?.name ?? null })),
+      };
+    }),
+
+  get_netlist: () => ({ nets: netViews(), unconnectedPins: unconnectedPins() }),
+
+  get_board_state: () => {
+    const s = store();
+    const placed = s.components.filter((c) => c.boardPos);
+    return {
+      rows: s.board.rows,
+      cols: s.board.cols,
+      pattern: s.board.pattern?.name ?? "stripboard",
+      cuts: s.board.cuts.length,
+      wires: s.board.wires.length,
+      placed: placed.map((c) => ({ label: c.label, row: c.boardPos!.row, col: c.boardPos!.col, rotation: c.rotation })),
+      unplaced: s.components.filter((c) => !c.boardPos && !c.boardExcluded).map((c) => c.label),
+    };
+  },
+
+  check_design: () => {
+    const s = store();
+    const issues: string[] = [];
+    const unconnected = unconnectedPins();
+    if (unconnected.length > 0) issues.push(`Pins on no net: ${list(unconnected, 20)}.`);
+    for (const n of netViews()) if (n.pins.length === 1) issues.push(`Net ${n.name} has a single pin (${n.pins[0]}).`);
+    const noValue = s.components.filter((c) => defOf(c).hasValue && !c.value).map((c) => c.label);
+    if (noValue.length > 0) issues.push(`No value: ${list(noValue)}.`);
+    const unplaced = s.components.filter((c) => !c.boardPos && !c.boardExcluded && !c.offBoard).map((c) => c.label);
+    if (unplaced.length > 0) issues.push(`Not on the board yet: ${list(unplaced)}.`);
+    const seen = new Set<string>();
+    const dupes = new Set<string>();
+    for (const c of s.components) (seen.has(c.label.toLowerCase()) ? dupes : seen).add(c.label.toLowerCase());
+    if (dupes.size > 0) issues.push(`Duplicate labels: ${list([...dupes])}.`);
+    return { issues, ok: issues.length === 0 };
+  },
+
+  search_parts: (a) => {
+    const limit = (a.limit as number | undefined) ?? 10;
+    return searchDefs(a.query as string)
+      .slice(0, Math.max(1, limit))
+      .map(({ def }) => ({
+        id: def.id,
+        name: def.name,
+        pins: def.pins.map((p) => p.name),
+        hasValue: !!def.hasValue,
+        packages: packageOptions(def).map((o) => o.id),
+        description: def.description ?? null,
+      }));
+  },
+};
+
+// ── Writing ──────────────────────────────────────────
+
+const WRITE: Record<string, (a: Args) => unknown> = {
+  add_component: (a) => {
+    const spec: PartSpec = { ref: a.label as string | undefined, part: a.part as string, value: a.value as string | undefined, package: a.package as string | undefined, rotation: a.rotation as PartSpec["rotation"] };
+    const def = checkPart(spec, labelsTaken());
+    return mutate(() => {
+      const id = placePart(spec, def);
+      return partView(store().components.find((c) => c.id === id)!);
+    });
+  },
+
+  set_value: (a) => {
+    const comp = resolveComponent(a.component as string);
+    if (!defOf(comp).hasValue) return fail(`${defOf(comp).name} carries no value.`);
+    mutate(() => store().updateComponentValue(comp.id, (a.value as string).trim()));
+    return partView(store().components.find((c) => c.id === comp.id)!);
+  },
+
+  set_package: (a) => {
+    const comp = resolveComponent(a.component as string);
+    checkPackage(defOf(comp), a.package as string);
+    mutate(() => store().setComponentPackage(comp.id, a.package as string, "one"));
+    return partView(store().components.find((c) => c.id === comp.id)!);
+  },
+
+  connect: (a) => mutate(() => connectPins(a.pins as string[], a.net as string | undefined)),
+
+  add_circuit: (a) => {
+    const parts = a.parts as PartSpec[];
+    const connections = (a.connections as { net?: string; pins: string[] }[] | undefined) ?? [];
+    const taken = labelsTaken();
+    const defs = parts.map((p) => checkPart(p, taken));
+    return mutate(() => {
+      const labels = parts.map((p, i) => {
+        const id = placePart(p, defs[i]);
+        return store().components.find((c) => c.id === id)!.label;
+      });
+      const nets = connections.map((c) => connectPins(c.pins, c.net));
+      return { parts: labels, nets };
+    });
+  },
+};
+
+// ── Entry point ──────────────────────────────────────
+
+const DEFS = new Map(TOOL_DEFS.map((d) => [d.name, d]));
+
+export function runTool(name: string, args: Args = {}): ToolResult {
+  const def = DEFS.get(name);
+  if (!def) return { ok: false, revision, error: `Unknown tool "${name}". Tools: ${[...DEFS.keys()].join(", ")}.` };
+  const bad = checkAgainst(def.inputSchema, args);
+  if (bad) return { ok: false, revision, error: bad };
+  if (!def.readOnly && args.baseRevision !== undefined && args.baseRevision !== revision) {
+    return { ok: false, revision, error: `The design changed since revision ${args.baseRevision} (it is now ${revision}). Read it again with get_design_summary, then repeat the change if it still makes sense.` };
+  }
+  try {
+    const data = (def.readOnly ? READ : WRITE)[name](args);
+    return { ok: true, revision, data };
+  } catch (e) {
+    if (e instanceof ToolError) return { ok: false, revision, error: e.message };
+    return { ok: false, revision, error: `Internal error in ${name}: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}

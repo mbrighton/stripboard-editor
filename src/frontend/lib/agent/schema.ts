@@ -1,0 +1,187 @@
+// The agent tools as an MCP client sees them: names, descriptions and JSON
+// Schemas, with no imports from the store. The in-editor handlers (tools.ts)
+// and the MCP relay both read this file, so the two cannot drift.
+//
+// Tools speak in component labels ("R1") and pin names ("Q1.B"), never
+// coordinates: the editor places parts and draws the connections itself.
+
+export interface ToolDef {
+  name: string;
+  description: string;
+  /** Read-only tools stay available when the user turns writing off. */
+  readOnly: boolean;
+  inputSchema: {
+    type: "object";
+    properties: Record<string, unknown>;
+    required?: string[];
+    additionalProperties: false;
+  };
+}
+
+const baseRevision = {
+  type: "integer",
+  description:
+    "The revision the answer is based on (every result carries one). When the design has changed since, the call is refused so a user's edit is never overwritten; read the design again and retry.",
+};
+
+const pinRef = {
+  type: "string",
+  description: 'A pin as "<component label>.<pin name or id>", for example "R1.2", "Q1.B" or "U1.GND". Case is ignored.',
+};
+
+const partProps = {
+  part: { type: "string", description: "The part: its id (\"def-resistor\"), its name (\"Resistor\") or enough of the name to find it. Use search_parts to look one up." },
+  value: { type: "string", description: 'The value shown beside the part, for example "10K", "100nF", "S8550" or a LED colour. Only for parts that carry a value.' },
+  package: { type: "string", description: "What the part is drawn as on the board, for example \"to92-ebc\". The ids a part offers are listed by list_components, and the error names them when one does not fit." },
+  rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Clockwise turn of the schematic symbol." },
+};
+
+export const TOOL_DEFS: ToolDef[] = [
+  {
+    name: "get_design_summary",
+    description:
+      "The design at a glance: name, revision, every part (label, part, value, package, whether it is on the board) and every net with its pins. Start here.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_components",
+    description: "Every part with its pins and the net each pin is on.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_netlist",
+    description: "Every net with its pins, plus the pins that are on no net.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_board_state",
+    description: "The stripboard: its size and pattern, where each placed part sits, which parts are still unplaced, and the cut and wire counts.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "check_design",
+    description:
+      "Problems worth fixing: pins on no net, nets with a single pin, parts missing a value, parts not yet on the board, duplicate labels.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "search_parts",
+    description: "Look up parts in the library by name, id, alias or description. Returns ids to use as `part`.",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: 'Words to look for, for example "npn", "555" or "led".' },
+        limit: { type: "integer", description: "Most results to return (default 10)." },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_component",
+    description:
+      "Add one part to the schematic at a free spot, so it joins no net by accident. Connect it afterwards with `connect`. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...partProps,
+        label: { type: "string", description: 'Reference such as "R5". Omit to number it automatically.' },
+        baseRevision,
+      },
+      required: ["part"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_value",
+    description: "Set the value of a part (resistance, capacitance, colour, part number).",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'The part\'s label, for example "R1".' },
+        value: { type: "string" },
+        baseRevision,
+      },
+      required: ["component", "value"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_package",
+    description:
+      "Choose what a part is drawn as on the board. A package that moves pins (a transistor's leg order) changes the footprint; a part that no longer fits goes back to the unplaced list.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'The part\'s label, for example "Q1".' },
+        package: { type: "string" },
+        baseRevision,
+      },
+      required: ["component", "package"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "connect",
+    description:
+      "Connect pins to one net. Name it with `net` (\"GND\", \"3V3\", \"RESET\"; reusing an existing name joins that net) or leave it out to join the pins to each other. The editor places net labels on the pins, so no wire routing is needed. Refuses to short two differently named nets together. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        pins: { type: "array", items: pinRef, minItems: 1 },
+        net: { type: "string", description: "Net name. Required when only one pin is given." },
+        baseRevision,
+      },
+      required: ["pins"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_circuit",
+    description:
+      "Add several parts and connect them in one step, the way a netlist reads. Parts get free spots on the schematic and connections use net labels. All or nothing: if anything fails the design is left as it was. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        parts: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              ref: { type: "string", description: 'The label to give it, for example "R5". Connections refer to parts by this.' },
+              ...partProps,
+            },
+            required: ["part"],
+            additionalProperties: false,
+          },
+        },
+        connections: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              net: { type: "string", description: "Net name; omit to join the pins to each other." },
+              pins: { type: "array", items: pinRef, minItems: 1 },
+            },
+            required: ["pins"],
+            additionalProperties: false,
+          },
+        },
+        baseRevision,
+      },
+      required: ["parts"],
+      additionalProperties: false,
+    },
+  },
+];

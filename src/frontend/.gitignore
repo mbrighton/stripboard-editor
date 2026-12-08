@@ -49,3 +49,4 @@ next-env.d.ts
 /tests/schematic/out/
 /tests/board/out/
 /tests/branches/out/
+/tests/agent/out/
