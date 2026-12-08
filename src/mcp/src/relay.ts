@@ -6,8 +6,8 @@
 // to that tab. Everything is logged to stderr: stdout belongs to MCP.
 
 import { WebSocketServer, type WebSocket } from "ws";
-import { timingSafeEqual } from "node:crypto";
-import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/lib/agent/protocol";
+import { createHmac } from "node:crypto";
+import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, isNonce, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/lib/agent/protocol";
 
 export interface RelayOptions {
   ports?: number[];
@@ -23,12 +23,15 @@ const HELLO_MS = 5000;
 const WRONG_LIMIT = 5;
 const LOCKOUT_MS = 60_000;
 
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const ANSWER_MS = 3000;
 
 export class Relay {
   private wss: WebSocketServer | null = null;
-  /** Tabs that have said hello and wait for the model to give their code. */
+  /** Tabs that have said hello (with a nonce), waiting for the model to give the code. */
   private waiting = new Map<WebSocket, string>();
+  /** Where a tab's accepted / rejected answer to a pairing proof goes. */
+  private answers = new Map<WebSocket, (accepted: boolean) => void>();
+  private pairing = false;
   private tab: WebSocket | null = null;
   private pending = new Map<number, Pending>();
   private nextId = 1;
@@ -114,12 +117,14 @@ export class Relay {
       }
       if (msg.type === "hello") {
         clearTimeout(hello);
-        if (msg.protocol !== PROTOCOL_VERSION || !isCode(msg.code)) return ws.close();
+        if (msg.protocol !== PROTOCOL_VERSION || !isNonce(msg.nonce)) return ws.close();
         if (this.tab) {
           this.send(ws, { type: "busy" });
           return ws.close();
         }
-        this.waiting.set(ws, msg.code);
+        this.waiting.set(ws, msg.nonce);
+      } else if (msg.type === "accepted" || msg.type === "rejected") {
+        this.answers.get(ws)?.(msg.type === "accepted");
       } else if (msg.type === "result" && ws === this.tab) {
         const p = this.pending.get(msg.id);
         if (!p) return;
@@ -132,6 +137,7 @@ export class Relay {
       clearTimeout(hello);
       clearInterval(beat);
       this.waiting.delete(ws);
+      this.answers.get(ws)?.(false);
       if (ws === this.tab) {
         this.tab = null;
         this.log("editor tab disconnected");
@@ -153,30 +159,55 @@ export class Relay {
     this.pending.clear();
   }
 
-  /** Bind the tab that is showing `code`. An error string says why not. */
-  pair(code: string): string | null {
+  /**
+   * Bind the tab that shows `code`. The code never reaches a tab: each
+   * waiting tab gets HMAC(code, its nonce) and checks it itself, so only a
+   * relay that was told the code can pair. Resolves to an error text, or null.
+   */
+  async pair(code: string): Promise<string | null> {
     if (this.problem) return this.problem;
     if (Date.now() < this.lockedUntil) return "Too many wrong codes. Wait a minute, then ask the user to read the code again.";
     if (this.tab) return "Already paired with an editor tab.";
     if (!isCode(code)) return "The code is six digits, as the editor shows it.";
-    for (const [ws, c] of this.waiting) {
-      if (!same(c, code)) continue;
-      this.waiting.delete(ws);
-      this.tab = ws;
-      this.wrong = 0;
-      for (const other of this.waiting.keys()) other.close();
-      this.waiting.clear();
-      this.send(ws, { type: "paired" });
-      this.log("paired with an editor tab");
-      return null;
+    if (this.waiting.size === 0) return "No editor tab is waiting. Ask the user to open the editor and choose Connect agent, then try again.";
+    if (this.pairing) return "A pairing attempt is already in progress. Try again in a moment.";
+    this.pairing = true;
+    try {
+      const tries = [...this.waiting].map(
+        ([ws, nonce]) =>
+          new Promise<WebSocket | null>((resolve) => {
+            const timer = setTimeout(() => done(false), ANSWER_MS);
+            const done = (accepted: boolean) => {
+              clearTimeout(timer);
+              this.answers.delete(ws);
+              resolve(accepted ? ws : null);
+            };
+            this.answers.set(ws, done);
+            try {
+              this.send(ws, { type: "pair", proof: createHmac("sha256", code).update(nonce).digest("hex") });
+            } catch {
+              done(false);
+            }
+          }),
+      );
+      const winner = (await Promise.all(tries)).find((ws): ws is WebSocket => !!ws && ws.readyState === ws.OPEN);
+      if (winner) {
+        this.waiting.delete(winner);
+        this.tab = winner;
+        this.wrong = 0;
+        for (const other of this.waiting.keys()) other.close();
+        this.waiting.clear();
+        this.log("paired with an editor tab");
+        return null;
+      }
+      if (++this.wrong >= WRONG_LIMIT) {
+        this.lockedUntil = Date.now() + LOCKOUT_MS;
+        this.wrong = 0;
+      }
+      return "No editor tab shows that code. Ask the user to read it again from the Connect agent panel.";
+    } finally {
+      this.pairing = false;
     }
-    if (++this.wrong >= WRONG_LIMIT) {
-      this.lockedUntil = Date.now() + LOCKOUT_MS;
-      this.wrong = 0;
-    }
-    return this.waiting.size === 0
-      ? "No editor tab is waiting. Ask the user to open the editor and choose Connect agent, then try again."
-      : "No editor tab shows that code. Ask the user to read it again from the Connect agent panel.";
   }
 
   call(name: string, args: Record<string, unknown>): Promise<CallResult> {

@@ -54,7 +54,7 @@ export function createServer(relay: Relay): Server {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     if (name === PAIR_TOOL.name) {
       if (typeof args.code !== "string") return asResult("code is required: the six digits the editor shows.", true);
-      const err = relay.pair(args.code.trim());
+      const err = await relay.pair(args.code.trim());
       return err ? asResult(err, true) : asResult("Paired with the editor. Call get_design_summary to see the design.", false);
     }
     if (!known.has(name)) return asResult(`Unknown tool "${name}".`, true);

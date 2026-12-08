@@ -24,6 +24,22 @@ export interface BridgeOptions {
   /** How long to wait before dialling the relay ports again. */
   retryMs?: number;
   onState?: (state: BridgeState) => void;
+  /** Called when the code changes (after too many wrong proofs), so the panel can show the new one. */
+  onCode?: (code: string) => void;
+}
+
+const MAX_BAD_PROOFS = 5;
+
+export function newNonce(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** What a relay that knows `code` sends for `nonce`. */
+export async function proofFor(code: string, nonce: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(code), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(nonce));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function newPairingCode(): string {
@@ -32,10 +48,13 @@ export function newPairingCode(): string {
 }
 
 export class Bridge {
-  readonly code = newPairingCode();
+  /** What the user reads to the model. It never leaves this tab. */
+  code = newPairingCode();
   state: BridgeState = "idle";
   private sockets = new Map<number, SocketLike>();
   private paired: SocketLike | null = null;
+  private nonces = new Map<SocketLike, string>();
+  private badProofs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
 
@@ -79,13 +98,16 @@ export class Bridge {
         continue;
       }
       this.sockets.set(port, ws);
+      const nonce = newNonce();
+      this.nonces.set(ws, nonce);
       ws.addEventListener("open", () => {
-        const hello: TabMessage = { type: "hello", protocol: PROTOCOL_VERSION, code: this.code };
+        const hello: TabMessage = { type: "hello", protocol: PROTOCOL_VERSION, nonce };
         ws.send(JSON.stringify(hello));
       });
       ws.addEventListener("message", (e) => this.onMessage(port, ws, e.data));
       const gone = () => {
         if (this.sockets.get(port) === ws) this.sockets.delete(port);
+        this.nonces.delete(ws);
         if (this.paired === ws) {
           this.paired = null;
           this.setState("waiting");
@@ -106,15 +128,34 @@ export class Bridge {
     }, this.opts.retryMs ?? 3000);
   }
 
-  private onMessage(port: number, ws: SocketLike, raw: unknown) {
+  private async onMessage(port: number, ws: SocketLike, raw: unknown) {
     let msg: RelayMessage;
     try {
       msg = JSON.parse(String(raw)) as RelayMessage;
     } catch {
       return;
     }
-    if (msg.type === "paired") {
+    if (msg.type === "pair") {
+      const nonce = this.nonces.get(ws);
+      if (!nonce || this.paired || this.stopped) return;
+      let good = false;
+      try {
+        good = typeof msg.proof === "string" && msg.proof === (await proofFor(this.code, nonce));
+      } catch { /* no crypto available: never pair */ }
+      if (this.stopped || this.paired || !this.sockets.has(port)) return;
+      if (!good) {
+        ws.send(JSON.stringify({ type: "rejected" } satisfies TabMessage));
+        // someone is guessing: change the code
+        if (++this.badProofs >= MAX_BAD_PROOFS) {
+          this.badProofs = 0;
+          this.code = newPairingCode();
+          this.opts.onCode?.(this.code);
+        }
+        return;
+      }
+      this.badProofs = 0;
       this.paired = ws;
+      ws.send(JSON.stringify({ type: "accepted" } satisfies TabMessage));
       // only one relay may drive this tab
       for (const [p, s] of this.sockets) if (s !== ws) { this.sockets.delete(p); s.close(); }
       this.setState("paired");

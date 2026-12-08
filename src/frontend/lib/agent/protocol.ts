@@ -15,16 +15,25 @@ export type CallResult =
   | { ok: true; revision: number; data: unknown }
   | { ok: false; revision?: number; error: string };
 
+// Pairing keeps the code secret on the tab. The tab says hello with a random
+// nonce only; the relay, once the user has told the model the code, answers
+// with proof = HMAC-SHA256(key: code, message: nonce) as hex. The tab accepts
+// calls from a socket only after that proof checks out, so a program that
+// merely listens on a relay port cannot drive the editor.
+
 /** Tab to relay. */
 export type TabMessage =
-  | { type: "hello"; protocol: number; code: string }
+  | { type: "hello"; protocol: number; nonce: string }
+  | { type: "accepted" }
+  | { type: "rejected" }
   | { type: "result"; id: number; result: CallResult };
 
 /** Relay to tab. */
 export type RelayMessage =
-  | { type: "paired" }
+  | { type: "pair"; proof: string }
   | { type: "busy" }
   | { type: "call"; id: number; name: string; args: Record<string, unknown> }
   | { type: "bye" };
 
+export const isNonce = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{32}$/.test(s);
 export const isCode = (s: unknown): s is string => typeof s === "string" && /^\d{6}$/.test(s);

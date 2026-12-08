@@ -54,6 +54,7 @@ Then, in the client, ask it to connect to the editor and give it the six-digit c
 
 - Listens on `127.0.0.1` only. A page from any other origin, or a client that sends no origin, is refused.
 - One tab at a time, bound by the pairing code. Five wrong codes lock pairing for a minute.
-- The code is a second factor: a non-browser program can fake an origin but cannot guess a code the user has not read out.
+- The code never leaves the tab. The tab sends a random nonce; the relay answers with HMAC-SHA256(code, nonce), and the tab runs no call until that proof checks out. So a program that merely listens on a relay port cannot drive the editor, and a program that fakes an origin cannot pair without the code the user read out. Five wrong proofs make the tab show a new code.
+- Anything running as the same user on this machine can still open the relay's port; the code is what stops it pairing.
 - Logs go to stderr. stdout carries the MCP protocol, so nothing may write to it.
 - Browser notes: Chrome and Firefox allow an HTTPS page to open `ws://127.0.0.1`; Chrome may ask for local-network permission. Safari blocks it, so Safari users run the editor locally.

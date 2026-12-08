@@ -5,6 +5,8 @@
 const Module = require("module");
 const path = require("path");
 const WebSocket = require("ws");
+const { WebSocketServer } = WebSocket;
+const { createHmac, randomBytes } = require("crypto");
 
 const OUT = path.join(__dirname, "../../frontend/tests/agent/out");
 const origResolve = Module._resolveFilename;
@@ -61,8 +63,17 @@ const tabFor = (port, onState) => new Bridge({ WebSocketImpl: OriginWs, run: run
 function rawTab(port, origin = ORIGIN) {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, origin === null ? {} : { origin });
-    const t = { ws, messages: [], closed: false, error: null };
-    ws.on("message", (m) => t.messages.push(JSON.parse(m.toString())));
+    const t = { ws, messages: [], closed: false, error: null, code: null, nonce: randomBytes(16).toString("hex") };
+    // like the real tab: say hello with a nonce, then answer a pairing proof
+    t.hello = (code) => { t.code = code; ws.send(JSON.stringify({ type: "hello", protocol: 1, nonce: t.nonce })); };
+    ws.on("message", (m) => {
+      const msg = JSON.parse(m.toString());
+      t.messages.push(msg);
+      if (msg.type === "pair") {
+        const good = msg.proof === createHmac("sha256", t.code).update(t.nonce).digest("hex");
+        ws.send(JSON.stringify({ type: good ? "accepted" : "rejected" }));
+      }
+    });
     ws.on("close", () => { t.closed = true; });
     ws.on("error", (e) => { t.error = e.message; resolve(t); });
     ws.on("open", () => resolve(t));
@@ -99,7 +110,7 @@ async function main() {
     ok(none.error && /403/.test(none.error), "a connection with no origin is refused");
 
     const raw = await rawTab(port);
-    raw.ws.send(JSON.stringify({ type: "hello", protocol: 1, code: "246810" }));
+    raw.hello("246810");
     await sleep(100);
     const wrong = await a.client.callTool({ name: "pair_editor", arguments: { code: "111111" } });
     ok(wrong.isError && /No editor tab shows that code/.test(text(wrong)), "a wrong code is refused");
@@ -135,7 +146,7 @@ async function main() {
     ok(ro.isError && /turned writing off/.test(text(ro)) && !rd.isError && store().components.length === 1, "read-only mode refuses writes and still reads");
 
     const second = await rawTab(port);
-    second.ws.send(JSON.stringify({ type: "hello", protocol: 1, code: "135790" }));
+    second.hello("135790");
     ok(await until(() => second.closed) && second.messages.some((m) => m.type === "busy"), "a second tab is turned away while one is paired");
     const again = await a.client.callTool({ name: "pair_editor", arguments: { code: "135790" } });
     ok(again.isError && /Already paired/.test(text(again)), "pairing twice is refused");
@@ -150,7 +161,7 @@ async function main() {
     const p = freePort();
     const b = await launch({ STRIPBOARD_MCP_PORT: String(p), STRIPBOARD_MCP_TIMEOUT_MS: "400" });
     const quiet = await rawTab(p);
-    quiet.ws.send(JSON.stringify({ type: "hello", protocol: 1, code: "424242" }));
+    quiet.hello("424242");
     await sleep(100);
     ok(!(await b.client.callTool({ name: "pair_editor", arguments: { code: "424242" } })).isError, "a raw tab pairs");
     const t0 = Date.now();
@@ -165,12 +176,51 @@ async function main() {
     await b.close();
   }
 
+  console.log("\na program that only pretends to be the relay");
+  {
+    freshStore();
+    const p = freePort();
+    const wss = new WebSocketServer({ host: "127.0.0.1", port: p });
+    const seen = [];
+    const conns = [];
+    wss.on("connection", (ws) => { conns.push(ws); ws.on("message", (m) => seen.push(JSON.parse(m.toString()))); });
+    const codes = [];
+    const tab = new Bridge({ WebSocketImpl: OriginWs, run: runTool, ports: [p], retryMs: 100, onCode: (c) => codes.push(c) });
+    const original = tab.code;
+    tab.start();
+    ok(await until(() => seen.some((m) => m.type === "hello")), "the tab connects to whatever listens on the port");
+    ok(!JSON.stringify(seen).includes(original), "the tab never sends its code");
+    const ws = conns[0];
+    // a call with no pairing at all
+    ws.send(JSON.stringify({ type: "call", id: 1, name: "add_component", args: { part: "Resistor" } }));
+    // an old-style paired frame
+    ws.send(JSON.stringify({ type: "paired" }));
+    ws.send(JSON.stringify({ type: "call", id: 2, name: "add_component", args: { part: "Resistor" } }));
+    // a proof built from a guessed code
+    const nonce = seen.find((m) => m.type === "hello").nonce;
+    const guess = original === "000000" ? "000001" : "000000";
+    ws.send(JSON.stringify({ type: "pair", proof: createHmac("sha256", guess).update(nonce).digest("hex") }));
+    ws.send(JSON.stringify({ type: "call", id: 3, name: "add_component", args: { part: "Resistor" } }));
+    await sleep(300);
+    ok(store().components.length === 0 && tab.state === "waiting", "calls are ignored without a valid proof, and the tab stays unpaired");
+    ok(seen.some((m) => m.type === "rejected") && !seen.some((m) => m.type === "result"), "a wrong proof is rejected and nothing is run");
+    for (let i = 0; i < 4; i++) ws.send(JSON.stringify({ type: "pair", proof: "00" }));
+    ok(await until(() => codes.length === 1) && tab.code !== original, "five wrong proofs make the tab show a new code");
+    // the right proof, for the new code, pairs
+    ws.send(JSON.stringify({ type: "pair", proof: createHmac("sha256", tab.code).update(nonce).digest("hex") }));
+    ok(await until(() => tab.state === "paired"), "a proof from the real code pairs");
+    ws.send(JSON.stringify({ type: "call", id: 4, name: "add_component", args: { part: "Resistor" } }));
+    ok(await until(() => store().components.length === 1), "calls then run");
+    tab.stop();
+    wss.close();
+  }
+
   console.log("\nwrong-code lockout");
   {
     const p = freePort();
     const c = await launch({ STRIPBOARD_MCP_PORT: String(p) });
     const tab = await rawTab(p);
-    tab.ws.send(JSON.stringify({ type: "hello", protocol: 1, code: "777777" }));
+    tab.hello("777777");
     await sleep(100);
     for (let i = 0; i < 5; i++) await c.client.callTool({ name: "pair_editor", arguments: { code: "000001" } });
     const locked = await c.client.callTool({ name: "pair_editor", arguments: { code: "777777" } });
