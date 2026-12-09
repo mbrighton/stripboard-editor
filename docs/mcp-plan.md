@@ -53,7 +53,7 @@ Tools speak in component labels and pin names, never coordinates. Hand-building 
 
 **Status:** the tool layer in `lib/agent/` implements every tool below except `get_selection`, `render_view`, `run_auto_layout` and `highlight`. Those four need editor UI state (selection, canvas, the auto-layout worker) and arrive with the editor panel in phase 3.
 
-**Write:** `add_component` (automatic free-spot placement), `connect` (net labels rather than routed wires), `set_value`, `set_package`, `rename_net`, `remove_component`, `place_on_board`, `run_auto_layout`, `highlight`, `undo`.
+**Write:** `add_component` (automatic free-spot placement), `connect` (net labels rather than routed wires), `set_value`, `set_package`, `rename_net`, `remove_component`, `place_on_board`, `add_board_wire`, `remove_board_wire`, `add_cut`, `remove_cut`, `run_auto_layout`, `highlight`, `undo`.
 
 **Compound:** `add_circuit({parts, connections})` takes a netlist-style spec and lays it out in one step.
 

@@ -283,6 +283,65 @@ fresh();
   ok(run("place_on_board", { component: "R1", row: 6, col: 6 }).ok, "placing where it already is is fine (not its own overlap)");
 }
 
+console.log("\njumper wires and cuts");
+fresh();
+{
+  run("add_circuit", {
+    parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }, { ref: "R3", part: "Resistor" }],
+    connections: [{ net: "A", pins: ["R1.1", "R3.1"] }, { net: "B", pins: ["R2.1"] }, { net: "LINK", pins: ["R1.2", "R2.2"] }],
+  });
+  run("place_on_board", { component: "R1", row: 2, col: 2 });
+  run("place_on_board", { component: "R2", row: 8, col: 2 });
+  run("place_on_board", { component: "R3", row: 6, col: 8 });
+  // stand the resistors up, so each pin has a strip of its own
+  for (const c of store().components.filter((x) => x.boardPos)) store().setFlexibleEndPos(c.id, { row: c.boardPos.row + 3, col: c.boardPos.col });
+  const st0 = run("get_board_state", {}).data;
+  ok(Array.isArray(st0.wires) && Array.isArray(st0.cuts) && st0.status && Array.isArray(st0.status.incompleteNets), "get_board_state lists wires, cuts and a status");
+  ok(st0.status.incompleteNets.includes("A") && st0.status.shorts.length === 0, "net A is not whole yet and nothing is shorted");
+
+  const w = run("add_board_wire", { from: "R1.1", to: "R3.1" });
+  ok(w.ok && w.data.from === "2,2" && w.data.to === "6,8" && typeof w.data.id === "string", "a wire between two pins is added");
+  ok(!w.data.status.incompleteNets.includes("A"), "and net A is whole afterwards");
+  ok(run("get_board_state", {}).data.wires[0].id === w.data.id, "the wire is listed with its id");
+  ok(!run("add_board_wire", { from: "6,8", to: "R1.1" }).ok, "the same wire the other way round is refused");
+  ok(/different holes/.test(run("add_board_wire", { from: "5,5", to: "5,5" }).error), "a wire from a hole to itself is refused");
+  ok(/no hole/.test(run("add_board_wire", { from: "5,5", to: "99,99" }).error), "an end off the board is refused");
+  ok(/No part is labelled/.test(run("add_board_wire", { from: "5,5", to: "Q9.1" }).error), "a missing part is refused");
+  run("add_component", { part: "Resistor", label: "R4" });
+  ok(/not on the board/.test(run("add_board_wire", { from: "5,5", to: "R4.1" }).error), "a part that is not on the board is refused");
+
+  const before = signature();
+  const short = run("add_board_wire", { from: "R1.1", to: "R2.1" });
+  ok(!short.ok && /short nets/.test(short.error) && /A/.test(short.error) && /B/.test(short.error), "a wire that bridges two nets is refused, naming them");
+  ok(signature() === before && run("get_board_state", {}).data.wires.length === 1, "and the design is left as it was");
+
+  ok(run("add_board_wire", { from: "5,5", to: "5,6" }).ok, "a wire between free holes is fine");
+  const rm = run("remove_board_wire", { wire: w.data.id });
+  ok(rm.ok && run("get_board_state", {}).data.wires.length === 1, "remove_board_wire removes it");
+  ok(!run("remove_board_wire", { wire: "nope" }).ok, "an unknown wire is refused");
+  ok(run("undo", {}).ok && run("get_board_state", {}).data.wires.some((x) => x.id === w.data.id), "removing a wire is one undo step");
+
+  const c = run("add_cut", { row: 4, col: 4 });
+  ok(c.ok && c.data.cut.kind === "between" && run("get_board_state", {}).data.cuts.some((x) => x.row === 4 && x.col === 4), "add_cut makes a cut between holes");
+  ok(/already there/.test(run("add_cut", { row: 4, col: 4 }).error), "a duplicate cut is refused");
+  ok(run("add_cut", { row: 4, col: 4, kind: "hole" }).ok, "a hole cut at the same place is a different cut");
+  ok(/pin sits/.test(run("add_cut", { row: 2, col: 2, kind: "hole" }).error), "a pin's hole cannot be drilled");
+  ok(/wire ends/.test(run("add_cut", { row: 5, col: 5, kind: "hole" }).error), "nor can a wire end's hole");
+  ok(!run("add_cut", { row: 500, col: 1 }).ok && /does not fit/.test(run("add_cut", { row: 500, col: 1 }).error), "a cut off the board is refused");
+  ok(/pattern/.test(run("add_cut", { row: 3, col: 3, kind: "below" }).error), '"below" is refused on a plain board');
+  ok(run("remove_cut", { row: 4, col: 4, kind: "hole" }).ok && run("get_board_state", {}).data.cuts.length === 1, "remove_cut mends one");
+  ok(/no between cut/.test(run("remove_cut", { row: 9, col: 9 }).error), "an absent cut is refused");
+
+  // a cut can split a net: the status says so
+  run("add_board_wire", { from: "R1.1", to: "R3.1" });
+  ok(run("get_board_state", {}).data.status.incompleteNets.includes("A") === false, "net A whole again");
+  const s2 = run("add_cut", { row: 2, col: 4 });
+  ok(s2.ok, "a cut on a row with a part pin");
+  setWritesAllowed(false);
+  ok(!run("add_board_wire", { from: "7,7", to: "7,8" }).ok && !run("add_cut", { row: 1, col: 1 }).ok, "read-only mode refuses wires and cuts");
+  setWritesAllowed(true);
+}
+
 console.log("\nauto-layout, which only the open editor page can run");
 async function autoLayoutTests() {
   fresh();

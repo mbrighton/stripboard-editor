@@ -60,7 +60,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "get_board_state",
-    description: "The stripboard: its size and pattern, where each placed part sits, which parts are still unplaced, and the cut and wire counts.",
+    description: "The stripboard: its size and pattern, where each placed part sits, which parts are still unplaced, every cut and jumper wire (wires with their ids), and its status: shorted groups and nets not yet complete.",
     readOnly: true,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
@@ -195,6 +195,66 @@ export const TOOL_DEFS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: { baseRevision },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_board_wire",
+    description:
+      "Solder a jumper wire between two holes on the stripboard. Each end is a pin of a part that is on the board (\"R1.2\") or a hole as \"row,col\" counted from 0 at the top left (\"4,7\"). Refuses a wire that would bridge two different nets (a short), an end with no hole, in a drilled hole or under another part, and a duplicate. Says which nets are still incomplete afterwards. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: 'A pin ("R1.2") or a hole ("4,7").' },
+        to: { type: "string", description: 'A pin ("R1.2") or a hole ("4,7").' },
+        baseRevision,
+      },
+      required: ["from", "to"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "remove_board_wire",
+    description: "Remove a jumper wire from the stripboard. Name it by the id get_board_state lists. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: { wire: { type: "string", description: "The wire's id, from get_board_state." }, baseRevision },
+      required: ["wire"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_cut",
+    description:
+      "Break a copper strip. kind \"between\" (the default) severs the strip between hole col and col+1 of that row. kind \"hole\" drills the hole at col, isolating it from both neighbours (not where a pin or wire end sits). kind \"below\" severs between row and row+1 on copper that runs down a column (boards with a pattern only). Says which nets are incomplete afterwards. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        row: { type: "integer", minimum: 0 },
+        col: { type: "integer", minimum: 0 },
+        kind: { type: "string", enum: ["between", "hole", "below"] },
+        baseRevision,
+      },
+      required: ["row", "col"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "remove_cut",
+    description: "Mend a cut: remove the one at this row, col and kind (see get_board_state). One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        row: { type: "integer", minimum: 0 },
+        col: { type: "integer", minimum: 0 },
+        kind: { type: "string", enum: ["between", "hole", "below"] },
+        baseRevision,
+      },
+      required: ["row", "col"],
       additionalProperties: false,
     },
   },

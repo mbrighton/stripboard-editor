@@ -8,7 +8,7 @@
 // Connections are made with net labels on the pins, which join by name, so
 // nothing here routes wires or touches coordinates except to find a free spot.
 
-import type { Component, ComponentDef, Net, NetLabelKind } from "@/types";
+import type { Component, ComponentDef, Cut, Net, NetLabelKind } from "@/types";
 import { useProjectStore } from "@/store/useProjectStore";
 import { defaultPackageId, packageOptions } from "@/components/stripboard/packageBodies";
 import { resolveComponentDef } from "@/utils/resolveComponentDef";
@@ -20,6 +20,10 @@ import { nextNetName } from "@/utils/netColors";
 import { collectBoardPins, collectOccupiedHoles } from "@/components/stripboard/boardPins";
 import { getComponentPinPositions } from "@/components/stripboard/boardLayout";
 import { holeKey } from "@/components/stripboard/keys";
+import { analyse } from "@/hooks/useStripSegments";
+import { boardView } from "@/components/stripboard/offBoard";
+import { cutFits, hasHole } from "@/components/stripboard/boardPattern";
+import { sameCut } from "@/components/stripboard/bodyCuts";
 import { GRID_SIZE } from "@/utils/schematicConstants";
 import { TOOL_DEFS } from "./schema";
 import { getAutoLayout } from "./browser";
@@ -338,6 +342,52 @@ function placePart(spec: PartSpec, def: ComponentDef): string {
 
 const labelsTaken = () => new Set(store().components.map((c) => c.label.toLowerCase()));
 
+// ── The board's copper ───────────────────────────────
+
+/** What the board makes of the design now: shorted groups and nets that are not whole yet. */
+function boardStatus() {
+  const s = store();
+  const view = boardView(s.components, s.componentDefs, s.netAssignments);
+  const a = analyse(s.board, view.components, s.componentDefs, view.netAssignments, s.nets);
+  const nameOf = (id: string) => s.nets.find((n) => n.id === id)?.name ?? id;
+  return {
+    shorts: a.connectivity.filter((g) => g.hasConflict).map((g) => g.netIds.map(nameOf).sort()),
+    incompleteNets: a.incompleteNets.map((n) => n.netName).sort(),
+  };
+}
+
+const sameHole = (a: { row: number; col: number }, b: { row: number; col: number }) => a.row === b.row && a.col === b.col;
+const holeText = (p: { row: number; col: number }) => `${p.row},${p.col}`;
+
+/** A pin of a part on the board ("R1.2") or a hole ("4,7"). */
+function parseHole(text: string): { row: number; col: number } {
+  const t = text.trim();
+  const m = /^(\d+)\s*,\s*(\d+)$/.exec(t);
+  if (m) return { row: Number(m[1]), col: Number(m[2]) };
+  const pin = parsePin(t);
+  if (!pin.comp.boardPos) return fail(`${pin.comp.label} is not on the board yet. Place it first with place_on_board.`);
+  const at = getComponentPinPositions(pin.comp, defOf(pin.comp)).find((p) => p.pinId === pin.pinId);
+  if (!at) return fail(`${pin.comp.label}.${pin.pinName} has no hole.`);
+  return { row: at.row, col: at.col };
+}
+
+/** Holes under a part's body that are not its own pins: a wire cannot be soldered there. */
+function bodyHoles(): Set<string> {
+  const s = store();
+  const placed = s.components.filter((c) => c.boardPos && !c.boardExcluded);
+  const pins = collectBoardPins(s.board, placed, s.componentDefs, s.netAssignments);
+  const pinSet = new Set(pins.map((p) => holeKey(p.row, p.col)));
+  const occupied = collectOccupiedHoles(s.board, placed, s.componentDefs, pins);
+  return new Set([...occupied].filter((h) => !pinSet.has(h)));
+}
+
+function checkCut(cut: Cut): void {
+  const s = store();
+  const where = `row ${cut.row}, column ${cut.col}`;
+  if (cut.kind === "below" && !s.board.pattern) fail('kind "below" is for boards with a pattern; this is a plain stripboard.');
+  if (!cutFits(s.board, cut)) fail(`A ${cut.kind ?? "between"} cut does not fit at ${where}: ${cut.kind === "hole" ? "there is no hole" : "there is no copper to cut"} (the board is ${s.board.rows} rows by ${s.board.cols} columns).`);
+}
+
 // ── Reading ──────────────────────────────────────────
 
 function partView(c: Component) {
@@ -398,8 +448,9 @@ const READ: Record<string, (a: Args) => unknown> = {
       rows: s.board.rows,
       cols: s.board.cols,
       pattern: s.board.pattern?.name ?? "stripboard",
-      cuts: s.board.cuts.length,
-      wires: s.board.wires.length,
+      cuts: s.board.cuts.map((c) => ({ row: c.row, col: c.col, kind: c.kind ?? "between" })),
+      wires: s.board.wires.map((w) => ({ id: w.id, from: holeText(w.from), to: holeText(w.to) })),
+      status: boardStatus(),
       placed: placed.map((c) => ({ label: c.label, row: c.boardPos!.row, col: c.boardPos!.col, rotation: c.rotation })),
       unplaced: s.components.filter((c) => !c.boardPos && !c.boardExcluded).map((c) => c.label),
     };
@@ -540,6 +591,60 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     s.undo();
     lastWrite = null;
     return { undone: true };
+  },
+
+  add_board_wire: (a) => {
+    const s = store();
+    const from = parseHole(a.from as string);
+    const to = parseHole(a.to as string);
+    if (from.row === to.row && from.col === to.col) return fail("A wire needs two different holes.");
+    const body = bodyHoles();
+    for (const [name, p] of [["from", from], ["to", to]] as const) {
+      if (!hasHole(s.board, p.row, p.col)) return fail(`The "${name}" end (${holeText(p)}) has no hole: the board is ${s.board.rows} rows by ${s.board.cols} columns, counted from 0.`);
+      if (s.board.cuts.some((c) => c.kind === "hole" && c.row === p.row && c.col === p.col)) return fail(`The "${name}" end (${holeText(p)}) is a drilled-out hole.`);
+      if (body.has(holeKey(p.row, p.col))) return fail(`The "${name}" end (${holeText(p)}) is under a part, where nothing can be soldered.`);
+    }
+    if (s.board.wires.some((w) => (sameHole(w.from, from) && sameHole(w.to, to)) || (sameHole(w.from, to) && sameHole(w.to, from)))) return fail("That wire is already there.");
+    const shortsBefore = boardStatus().shorts.length;
+    return mutate(() => {
+      store().addWire(from, to);
+      const after = boardStatus();
+      if (after.shorts.length > shortsBefore) {
+        const names = after.shorts.map((g) => g.join(" and ")).join("; ");
+        return fail(`That wire would short nets together (${names}). Cut the strips between them first, or choose other holes.`);
+      }
+      const wire = store().board.wires[store().board.wires.length - 1];
+      return { id: wire.id, from: holeText(wire.from), to: holeText(wire.to), status: after };
+    });
+  },
+
+  remove_board_wire: (a) => {
+    const w = store().board.wires.find((x) => x.id === a.wire);
+    if (!w) return fail(`No wire has the id "${a.wire}". get_board_state lists them.`);
+    mutate(() => store().removeWire(w.id));
+    return { removed: a.wire, status: boardStatus() };
+  },
+
+  add_cut: (a) => {
+    const cut: Cut = { row: a.row as number, col: a.col as number, kind: (a.kind as Cut["kind"]) ?? "between" };
+    checkCut(cut);
+    const s = store();
+    if (s.board.cuts.some((c) => sameCut(c, cut))) return fail("That cut is already there.");
+    if (cut.kind === "hole") {
+      const holes = new Set(collectBoardPins(s.board, s.components.filter((c) => c.boardPos && !c.boardExcluded), s.componentDefs, s.netAssignments).map((p) => holeKey(p.row, p.col)));
+      if (holes.has(holeKey(cut.row, cut.col))) return fail(`A part's pin sits in ${holeText(cut)}, so it cannot be drilled out.`);
+      if (s.board.wires.some((w) => sameHole(w.from, cut) || sameHole(w.to, cut))) return fail(`A wire ends in ${holeText(cut)}, so it cannot be drilled out.`);
+    }
+    mutate(() => store().placeCut(cut));
+    return { cut: { row: cut.row, col: cut.col, kind: cut.kind }, status: boardStatus() };
+  },
+
+  remove_cut: (a) => {
+    const kind = (a.kind as Cut["kind"]) ?? "between";
+    const existing = store().board.cuts.find((c) => sameCut(c, { row: a.row as number, col: a.col as number, kind }));
+    if (!existing) return fail(`There is no ${kind} cut at row ${a.row}, column ${a.col}. get_board_state lists the cuts.`);
+    mutate(() => store().removeCut(existing));
+    return { removed: { row: existing.row, col: existing.col, kind }, status: boardStatus() };
   },
 
   add_circuit: (a) => {

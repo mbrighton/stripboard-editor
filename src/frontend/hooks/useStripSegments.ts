@@ -17,7 +17,7 @@ interface StripAnalysis {
 // values, like in boardView.
 let last: { board: Board; components: Component[]; defs: ComponentDef[]; assignments: NetAssignment[]; nets: Net[]; out: StripAnalysis } | null = null;
 
-function analyse(board: Board, components: Component[], defs: ComponentDef[], assignments: NetAssignment[], nets: Net[]): StripAnalysis {
+export function analyse(board: Board, components: Component[], defs: ComponentDef[], assignments: NetAssignment[], nets: Net[]): StripAnalysis {
   if (last && last.board === board && last.components === components && last.defs === defs && last.assignments === assignments && last.nets === nets) {
     return last.out;
   }
