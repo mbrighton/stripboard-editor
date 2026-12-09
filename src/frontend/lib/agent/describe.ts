@@ -1,0 +1,58 @@
+// What a change means in plain words, for the user who is asked to approve
+// it. One line per effect, no coordinates unless the user would think in
+// them. Unknown tools fall back to the call itself.
+
+type Args = Record<string, unknown>;
+
+const str = (v: unknown) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
+const list = (v: unknown) => (Array.isArray(v) ? v.map(str).join(", ") : str(v));
+const kindWord = (k: unknown) => (k === "hole" ? "drill the hole at" : k === "below" ? "cut down the column below" : "cut the strip after");
+
+export interface ChangeText {
+  lines: string[];
+  /** Deletes or rearranges more than one thing: worth a second look. */
+  caution: boolean;
+}
+
+export function describeChange(name: string, a: Args): ChangeText {
+  const one = (line: string, caution = false): ChangeText => ({ lines: [line], caution });
+  switch (name) {
+    case "add_component":
+      return one(`Add ${str(a.part)}${a.label ? ` as ${str(a.label)}` : ""}${a.value ? `, value ${str(a.value)}` : ""}${a.package ? `, package ${str(a.package)}` : ""}`);
+    case "set_value":
+      return one(`Set ${str(a.component)} to ${str(a.value)}`);
+    case "set_package":
+      return one(`Change ${str(a.component)}'s package to ${str(a.package)}`);
+    case "connect":
+      return one(`Connect ${list(a.pins)}${a.net ? ` on net ${str(a.net)}` : ""}`);
+    case "add_circuit": {
+      const parts = Array.isArray(a.parts) ? (a.parts as Args[]) : [];
+      const conns = Array.isArray(a.connections) ? (a.connections as Args[]) : [];
+      const lines = parts.map((p) => `Add ${str(p.ref ?? "")} ${str(p.part)}${p.value ? ` ${str(p.value)}` : ""}`.replace("  ", " "));
+      for (const c of conns) lines.push(`Connect ${list(c.pins)}${c.net ? ` on net ${str(c.net)}` : ""}`);
+      return { lines: lines.length ? lines : ["Add a circuit"], caution: false };
+    }
+    case "remove_component":
+      return one(`Delete ${str(a.component)} (its net labels go with it)`, true);
+    case "rename_net":
+      return one(`Rename net ${str(a.net)} to ${str(a.name)}`);
+    case "place_on_board":
+      return one(`Place ${str(a.component)} on the board at row ${str(a.row)}, column ${str(a.col)}`);
+    case "add_board_wire":
+      return one(`Solder a wire from ${str(a.from)} to ${str(a.to)}`);
+    case "remove_board_wire":
+      return one(`Remove board wire ${str(a.wire)}`);
+    case "add_cut":
+      return one(`${kindWord(a.kind).replace(/^./, (c) => c.toUpperCase())} row ${str(a.row)}, column ${str(a.col)}`);
+    case "remove_cut":
+      return one(`Mend the cut at row ${str(a.row)}, column ${str(a.col)}`);
+    case "run_auto_layout":
+      return one("Run auto-layout: re-arranges every unlocked part on the board and replans its cuts and wires", true);
+    case "undo":
+      return one("Undo the assistant's last change");
+    default: {
+      const rest = Object.entries(a).filter(([k, v]) => k !== "baseRevision" && v !== undefined).map(([k, v]) => `${k}=${list(v)}`);
+      return one(rest.length ? `${name} ${rest.join(" ")}` : name);
+    }
+  }
+}

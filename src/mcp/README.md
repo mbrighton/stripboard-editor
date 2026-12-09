@@ -42,6 +42,10 @@ Claude Desktop, in `claude_desktop_config.json`:
 
 Then, in the client, ask it to connect to the editor and give it the pairing code the editor shows under Connect agent (16 letters and digits in groups of four, copied or read out). The editor panel is phase 3; until then the code comes from `Bridge.code` (`lib/agent/bridge.ts`).
 
+## Approving changes
+
+The editor panel has an **Ask me before each change** switch, on by default. While it is on, every write the assistant asks for (including wires, cuts and auto-layout) waits in the panel with a plain description and Apply and Reject buttons; nothing changes until you choose. A rejected change is reported back to the assistant as a refusal. Reads are never held. If you edit the design while a change waits, the change is refused as out of date rather than overwriting your edit. Switch it off to let the assistant work without asking, or use Read only to stop all changes.
+
 ## Settings (environment variables)
 
 | Variable | Meaning |

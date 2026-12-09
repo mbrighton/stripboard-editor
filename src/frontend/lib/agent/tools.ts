@@ -702,6 +702,12 @@ const asError = (e: unknown, name: string): ToolResult => {
   return { ok: false, revision, error: `Internal error in ${name}: ${e instanceof Error ? e.message : String(e)}` };
 };
 
+/** Why a call would be refused before it runs, or null: lets an approval queue skip calls that cannot work. */
+export function preflight(name: string, args: Args = {}): string | null {
+  const r = refusal(name, args);
+  return "error" in r ? r.error : null;
+}
+
 export function runTool(name: string, args: Args = {}): ToolResult {
   if (isAsyncTool(name)) return { ok: false, revision, error: `${name} takes a while; it must be called through runToolAsync.` };
   const r = refusal(name, args);

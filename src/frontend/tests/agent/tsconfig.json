@@ -23,6 +23,7 @@
     "../../lib/agent/tools.ts",
     "../../lib/agent/bridge.ts",
     "../../store/useAgentStore.ts",
-    "../../lib/agent/browser.ts"
+    "../../lib/agent/browser.ts",
+    "../../lib/agent/describe.ts"
   ]
 }

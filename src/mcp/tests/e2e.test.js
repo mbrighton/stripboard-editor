@@ -270,7 +270,8 @@ async function main() {
     freshStore();
     const p = freePort();
     const e = await launch({ STRIPBOARD_MCP_PORT: String(p), STRIPBOARD_MCP_TIMEOUT_MS: "300", STRIPBOARD_MCP_SLOW_TIMEOUT_MS: "3000" });
-    const slowRun = async (name, args) => {
+    const slowRun = async (name, args, hold) => {
+      if (name === "add_component") { hold(); await sleep(800); return { ok: true, revision: 1, data: { label: "R1" } }; }
       if (name === "run_auto_layout" || name === "get_netlist") await sleep(800);
       return name === "run_auto_layout" ? { ok: true, revision: 1, data: { outcome: "ok", issues: [] } } : runTool(name, args);
     };
@@ -284,6 +285,8 @@ async function main() {
     ok(!layout.isError && JSON.parse(text(layout)).data.outcome === "ok" && Date.now() - t0 >= 700, "run_auto_layout waits for the slow answer");
     const normal = await e.client.callTool({ name: "get_netlist", arguments: {} });
     ok(normal.isError && /did not answer/.test(text(normal)), "an ordinary tool of the same duration times out");
+    const held = await e.client.callTool({ name: "add_component", arguments: { part: "Resistor" } });
+    ok(!held.isError && JSON.parse(text(held)).data.label === "R1", "a call the tab says it is holding for the user is waited for, beyond the ordinary timeout");
     const { tools } = await e.client.listTools();
     ok(tools.some((t) => t.name === "run_auto_layout" && t.annotations.readOnlyHint === false), "run_auto_layout is listed, as a write");
     tab.stop();

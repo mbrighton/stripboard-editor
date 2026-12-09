@@ -20,7 +20,7 @@ export type SocketCtor = new (url: string) => SocketLike;
 export interface BridgeOptions {
   WebSocketImpl: SocketCtor;
   /** May answer later: auto-layout takes as long as the solver does. */
-  run: (name: string, args: Record<string, unknown>) => CallResult | Promise<CallResult>;
+  run: (name: string, args: Record<string, unknown>, hold: () => void) => CallResult | Promise<CallResult>;
   ports?: number[];
   /** How long to wait before dialling the relay ports again. */
   retryMs?: number;
@@ -168,7 +168,9 @@ export class Bridge {
     } else if (msg.type === "call" && ws === this.paired) {
       let result: CallResult;
       try {
-        result = await this.opts.run(msg.name, msg.args ?? {});
+        result = await this.opts.run(msg.name, msg.args ?? {}, () => {
+          try { ws.send(JSON.stringify({ type: "holding", id: msg.id } satisfies TabMessage)); } catch { /* closed */ }
+        });
       } catch (e) {
         result = { ok: false, error: `The editor failed while running ${msg.name}: ${e instanceof Error ? e.message : String(e)}` };
       }

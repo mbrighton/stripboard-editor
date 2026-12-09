@@ -1,0 +1,106 @@
+// The approval queue: with "ask before each change" on, a write the assistant
+// asks for waits for the user; Apply runs it, Reject refuses it, and nothing
+// changes until then. Also the plain-language description of each change.
+const Module = require("module");
+const path = require("path");
+const OUT = path.join(__dirname, "out");
+const origResolve = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  if (request.startsWith("@/")) request = path.join(OUT, request.slice(2));
+  return origResolve.call(this, request, ...rest);
+};
+const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
+const { useAgentStore } = require(path.join(OUT, "store/useAgentStore.js"));
+const { describeChange } = require(path.join(OUT, "lib/agent/describe.js"));
+
+let failed = 0;
+function ok(cond, label) {
+  console.log(`  ${cond ? "ok  " : "FAIL"} ${label}`);
+  if (!cond) failed++;
+}
+const agent = () => useAgentStore.getState();
+const project = () => useProjectStore.getState();
+function fresh() {
+  agent().rejectAll();
+  project().resetProject();
+  useProjectStore.setState({ _history: [], _redoStack: [], canUndo: false, canRedo: false });
+  agent().clearActivity();
+  agent().setReadOnly(false);
+  agent().setApproval(true);
+}
+
+async function main() {
+  console.log("\nasking before each change");
+  fresh();
+  let held = 0;
+  const call = agent().run("add_component", { part: "Resistor", value: "10K" }, () => held++);
+  ok(call instanceof Promise && held === 1, "a write waits, and tells the relay it is held");
+  ok(project().components.length === 0 && agent().pending.length === 1, "nothing is changed yet, one change is waiting");
+  ok(agent().pending[0].lines[0] === "Add Resistor, value 10K", "it says what it would do in plain words");
+  const read = agent().run("get_netlist", {});
+  ok(!(read instanceof Promise) && read.ok, "a read is never held");
+  const bad = agent().run("add_component", {});
+  ok(!(bad instanceof Promise) && !bad.ok && /part is required/.test(bad.error) && agent().pending.length === 1, "a call that cannot work is answered at once, not put to the user");
+
+  await agent().approve(agent().pending[0].id);
+  const done = await call;
+  ok(done.ok && project().components.length === 1 && agent().pending.length === 0, "Apply makes the change and answers the model");
+  ok(agent().activity[0].tool === "add_component" && agent().activity[0].ok, "and it lands in the feed");
+
+  const second = agent().run("add_component", { part: "Resistor" }, () => {});
+  agent().reject(agent().pending[0].id);
+  const no = await second;
+  ok(!no.ok && /rejected this change/.test(no.error) && /Do not repeat/.test(no.error) && project().components.length === 1, "Reject answers with a refusal the model can read, and changes nothing");
+  ok(/rejected/.test(agent().activity[0].error ?? ""), "the rejection is in the feed");
+
+  const rev = agent().run("get_design_summary", {}).revision;
+  const stale = agent().run("set_value", { component: "R1", value: "1K", baseRevision: rev }, () => {});
+  project().updateComponentValue(project().components[0].id, "22K");
+  await agent().approve(agent().pending[0].id);
+  const lost = await stale;
+  ok(!lost.ok && /changed since/.test(lost.error) && project().components[0].value === "22K", "an edit made while a change waited stops it, and the user's edit stays");
+
+  const a = agent().run("add_component", { part: "Resistor" }, () => {});
+  const b = agent().run("add_component", { part: "Resistor" }, () => {});
+  ok(agent().pending.length === 2, "changes queue in order");
+  await agent().approveAll();
+  ok((await a).ok && (await b).ok && project().components.length === 3 && agent().pending.length === 0, "Apply all applies them in order");
+  const c = agent().run("add_component", { part: "Resistor" }, () => {});
+  const d = agent().run("add_component", { part: "Resistor" }, () => {});
+  agent().rejectAll();
+  ok(!(await c).ok && !(await d).ok && project().components.length === 3, "Reject all refuses every one");
+
+  const lonely = agent().run("add_component", { part: "Resistor" }, () => {});
+  agent().disconnect();
+  ok(!(await lonely).ok && agent().pending.length === 0, "a held change is dropped when the link ends");
+
+  agent().setApproval(true);
+  agent().setReadOnly(true);
+  const ro = agent().run("add_component", { part: "Resistor" }, () => {});
+  ok(!(ro instanceof Promise) && /turned writing off/.test(ro.error) && agent().pending.length === 0, "read-only mode refuses at once instead of asking");
+  agent().setReadOnly(false);
+
+  fresh();
+  agent().setApproval(false);
+  const direct = agent().run("add_component", { part: "Resistor" });
+  ok(!(direct instanceof Promise) && direct.ok && project().components.length === 1, "with asking off, a write runs at once");
+
+  fresh();
+  const slow = agent().run("run_auto_layout", {}, () => {});
+  ok(slow instanceof Promise && agent().pending.length === 1 && agent().pending[0].caution, "auto-layout is held too, marked as worth a second look");
+  agent().reject(agent().pending[0].id);
+  await slow;
+
+  console.log("\ndescribing changes");
+  ok(describeChange("connect", { pins: ["R1.2", "R2.1"], net: "SIG" }).lines[0] === "Connect R1.2, R2.1 on net SIG", "connect reads as a sentence");
+  ok(describeChange("remove_component", { component: "R3" }).caution, "a delete asks for a second look");
+  ok(!describeChange("set_value", { component: "R1", value: "1K" }).caution, "a value change does not");
+  const circuit = describeChange("add_circuit", { parts: [{ ref: "R1", part: "Resistor", value: "10K" }, { part: "LED" }], connections: [{ net: "GND", pins: ["R1.1", "D1.K"] }] });
+  ok(circuit.lines.length === 3 && circuit.lines[0] === "Add R1 Resistor 10K" && circuit.lines[1] === "Add LED" && circuit.lines[2] === "Connect R1.1, D1.K on net GND", "a circuit lists its parts and connections");
+  ok(describeChange("add_cut", { row: 4, col: 7 }).lines[0] === "Cut the strip after row 4, column 7", "a cut says where");
+  ok(describeChange("who_knows", { a: 1, baseRevision: 5 }).lines[0] === "who_knows a=1", "an unknown tool falls back to the call");
+
+  console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

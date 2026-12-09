@@ -107,6 +107,7 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
   const [showNotes, setShowNotes] = useState(false);
   const [showAgent, setShowAgent] = useState(false);
   const agentState = useAgentStore((s) => s.state);
+  const agentPending = useAgentStore((s) => s.pending.length);
   // Leaving the editor ends the link, so an assistant never keeps editing a page the user has left
   useEffect(() => () => useAgentStore.getState().disconnect(), []);
   const hasShownSaveNotice = useRef(false);
@@ -382,8 +383,8 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
             }`}
             title="Work on this design with an AI assistant"
           >
-            {agentState === "paired" && <span className="w-2 h-2 rounded-full bg-green-400" aria-hidden />}
-            Agent
+            {agentState === "paired" && <span className={`w-2 h-2 rounded-full ${agentPending > 0 ? "bg-amber-400" : "bg-green-400"}`} aria-hidden />}
+            Agent{agentPending > 0 ? ` (${agentPending})` : ""}
           </button>
           <FeedbackButton
             onClick={() => { track("print-open", { source: "edit" }); setShowPrint(true); }}
@@ -443,7 +444,7 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
       {showNotes && <ProjectNotesPanel onClose={() => setShowNotes(false)} />}
 
       {/* AI assistant link */}
-      {showAgent && <AgentPanel onClose={() => setShowAgent(false)} />}
+      {(showAgent || agentPending > 0) && <AgentPanel onClose={() => setShowAgent(false)} />}
 
       {/* Share panel */}
       {showShare && editUuid && viewUuid && (

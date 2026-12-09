@@ -24,6 +24,8 @@ function fresh() {
   useProjectStore.setState({ _history: [], _redoStack: [], canUndo: false, canRedo: false });
   agent().clearActivity();
   agent().setReadOnly(false);
+  agent().rejectAll();
+  agent().setApproval(false);
 }
 
 console.log("\nthe activity feed");

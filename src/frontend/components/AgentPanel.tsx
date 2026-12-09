@@ -19,6 +19,13 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
   const connect = useAgentStore((s) => s.connect);
   const disconnect = useAgentStore((s) => s.disconnect);
   const setReadOnly = useAgentStore((s) => s.setReadOnly);
+  const approval = useAgentStore((s) => s.approval);
+  const pending = useAgentStore((s) => s.pending);
+  const setApproval = useAgentStore((s) => s.setApproval);
+  const approve = useAgentStore((s) => s.approve);
+  const reject = useAgentStore((s) => s.reject);
+  const approveAll = useAgentStore((s) => s.approveAll);
+  const rejectAll = useAgentStore((s) => s.rejectAll);
   const undoLast = useAgentStore((s) => s.undoLast);
   const clearActivity = useAgentStore((s) => s.clearActivity);
   const [copied, setCopied] = useState(false);
@@ -65,6 +72,10 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
                 <span className="w-2 h-2 rounded-full bg-green-500" aria-hidden /> Assistant connected
               </span>
               <label className="inline-flex items-center gap-2 text-neutral-700 dark:text-neutral-300">
+                <input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} />
+                Ask me before each change
+              </label>
+              <label className="inline-flex items-center gap-2 text-neutral-700 dark:text-neutral-300">
                 <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />
                 Read only (it can look but not change anything)
               </label>
@@ -74,6 +85,36 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
         </div>
         <button onClick={onClose} className="text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 text-lg leading-none" aria-label="Close agent panel">×</button>
       </div>
+
+      {pending.length > 0 && (
+        <div className="flex flex-col gap-2 rounded border border-amber-400/70 bg-amber-50 dark:bg-amber-900/20 px-3 py-2" role="region" aria-label="Changes waiting for your decision">
+          <div className="flex items-center gap-3">
+            <span className="font-medium text-amber-900 dark:text-amber-200">
+              {pending.length === 1 ? "The assistant wants to make a change" : `The assistant wants to make ${pending.length} changes`}
+            </span>
+            {pending.length > 1 && (
+              <>
+                <button onClick={() => void approveAll()} className={btn}>Apply all</button>
+                <button onClick={rejectAll} className={btn}>Reject all</button>
+              </>
+            )}
+          </div>
+          <ul className="flex flex-col gap-1.5">
+            {pending.map((p) => (
+              <li key={p.id} className="flex items-start gap-3">
+                <div className="flex-1 min-w-0">
+                  {p.lines.map((line, i) => (
+                    <div key={i} className="text-neutral-900 dark:text-neutral-100 break-words">{line}</div>
+                  ))}
+                  {p.caution && <div className="text-xs text-amber-800 dark:text-amber-300">This replaces or deletes existing work. You can undo it afterwards.</div>}
+                </div>
+                <button onClick={() => void approve(p.id)} className={`${btn} bg-[#113768] text-white border-transparent hover:bg-[#0d2a50] dark:hover:bg-[#0d2a50]`}>Apply</button>
+                <button onClick={() => reject(p.id)} className={btn}>Reject</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {(state !== "idle" || activity.length > 0) && (
         <div className="flex flex-col gap-1">
@@ -100,7 +141,7 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
                 <li key={e.id} className={`flex gap-2 ${e.write ? "text-neutral-800 dark:text-neutral-200" : "text-neutral-500 dark:text-neutral-400"}`}>
                   <span className="w-14 flex-shrink-0 text-neutral-400">{ago(e.at)}</span>
                   <span className={`truncate ${e.undone ? "line-through" : ""} ${e.ok ? "" : "text-red-600 dark:text-red-400"}`} title={e.error ?? e.summary}>
-                    {e.summary}{e.ok ? "" : ` — ${e.error}`}
+                    {e.summary}{e.ok ? "" : e.error?.startsWith("The user rejected") ? " — rejected" : ` — ${e.error}`}
                   </span>
                   {e.undone && <span className="text-neutral-400">undone</span>}
                 </li>

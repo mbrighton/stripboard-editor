@@ -47,6 +47,8 @@ export type TabMessage =
   | { type: "hello"; protocol: number; nonce: string }
   | { type: "accepted"; proof: string }
   | { type: "rejected" }
+  /** The tab holds call `id` until the user decides (approval mode): the relay should wait as long as for a slow tool. */
+  | { type: "holding"; id: number }
   | { type: "result"; id: number; result: CallResult };
 
 /** Relay to tab. */

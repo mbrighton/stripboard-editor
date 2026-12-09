@@ -18,7 +18,7 @@ export interface RelayOptions {
   log?: (line: string) => void;
 }
 
-interface Pending { resolve: (r: CallResult) => void; timer: NodeJS.Timeout }
+interface Pending { resolve: (r: CallResult) => void; timer: NodeJS.Timeout; rearm: (ms: number) => void }
 
 const MAX_WAITING = 20;
 const HELLO_MS = 5000;
@@ -129,6 +129,9 @@ export class Relay {
         this.waiting.set(ws, msg.nonce);
       } else if (msg.type === "accepted" || msg.type === "rejected") {
         this.answers.get(ws)?.(msg.type === "accepted", msg.type === "accepted" ? msg.proof : undefined);
+      } else if (msg.type === "holding" && ws === this.tab) {
+        // the user is deciding: wait as long as for a slow tool
+        this.pending.get(msg.id)?.rearm(this.slowTimeoutMs);
       } else if (msg.type === "result" && ws === this.tab) {
         const p = this.pending.get(msg.id);
         if (!p) return;
@@ -226,15 +229,24 @@ export class Relay {
     if (!ws) return Promise.resolve({ ok: false, error: "No editor is paired. Ask the user for the pairing code in the editor's Connect agent panel, then call pair_editor with it." });
     const id = this.nextId++;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        resolve({ ok: false, error: `The editor did not answer within ${timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} minutes` : `${Math.round(timeoutMs / 1000)} seconds`}. A tab in the background may be paused: ask the user to bring it to the front. The change may still have been made; read the design before repeating it.` });
-      }, timeoutMs);
-      this.pending.set(id, { resolve, timer });
+      const wait = (ms: number) =>
+        setTimeout(() => {
+          this.pending.delete(id);
+          resolve({ ok: false, error: `The editor did not answer within ${ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)} seconds`}. A tab in the background may be paused: ask the user to bring it to the front. The change may still have been made; read the design before repeating it.` });
+        }, ms);
+      const entry: Pending = {
+        resolve,
+        timer: wait(timeoutMs),
+        rearm: (ms) => {
+          clearTimeout(entry.timer);
+          entry.timer = wait(ms);
+        },
+      };
+      this.pending.set(id, entry);
       try {
         this.send(ws, { type: "call", id, name, args });
       } catch {
-        clearTimeout(timer);
+        clearTimeout(entry.timer);
         this.pending.delete(id);
         resolve({ ok: false, error: "Could not reach the editor tab." });
       }
