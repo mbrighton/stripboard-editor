@@ -86,6 +86,20 @@ export const TOOL_DEFS: ToolDef[] = [
     },
   },
   {
+    name: "highlight",
+    description:
+      "Point at something for the user: show one part, or every pin and strip of one net, in both the schematic and the board, with the rest dimmed. Give `component` (a label) or `net` (a name); give neither to clear it. It changes nothing in the design, so it is not held for approval and works in read-only mode. Use it when you talk about a part or net (\"this is the net that is shorted\"), and clear it when done.",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'A part\'s label, for example "Q1".' },
+        net: { type: "string", description: 'A net\'s name, for example "RESET".' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "add_component",
     description:
       "Add one part to the schematic at a free spot, so it joins no net by accident. Connect it afterwards with `connect`. One undo step.",

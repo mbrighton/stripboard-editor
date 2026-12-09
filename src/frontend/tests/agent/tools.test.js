@@ -342,6 +342,29 @@ fresh();
   setWritesAllowed(true);
 }
 
+console.log("\nhighlighting");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "SIG", pins: ["R1.2", "R2.1"] }] });
+  const rev = getRevision();
+  const net = run("highlight", { net: "sig" });
+  ok(net.ok && net.data.highlighted === "SIG" && net.data.pins.join() === "R1.2,R2.1", "a net is highlighted, name case ignored, and its pins listed");
+  ok(store().highlightedNetId === store().nets.find((n) => n.name === "SIG").id && store().highlightedPartId === null, "the editor's net highlight is set");
+  const part = run("highlight", { component: "r2" });
+  ok(part.ok && part.data.highlighted === "R2" && store().highlightedPartId === store().components.find((c) => c.label === "R2").id && store().highlightedNetId === null, "a part replaces it");
+  ok(getRevision() === rev, "highlighting does not change the design's revision");
+  ok(run("highlight", {}).ok && store().highlightedPartId === null && store().highlightedNetId === null, "no argument clears it");
+  ok(!run("highlight", { net: "SIG", component: "R1" }).ok, "both at once is refused");
+  ok(/No net is named/.test(run("highlight", { net: "NOPE" }).error) && /No part is labelled/.test(run("highlight", { component: "Z9" }).error), "unknown names are refused");
+  store().setShowHighlights(false);
+  ok(/switched off/.test(run("highlight", { net: "SIG" }).data.note), "it says when the user has highlights switched off");
+  store().setShowHighlights(true);
+  setWritesAllowed(false);
+  ok(run("highlight", { net: "SIG" }).ok, "it works in read-only mode");
+  setWritesAllowed(true);
+  store().clearHighlight();
+}
+
 console.log("\nauto-layout, which only the open editor page can run");
 async function autoLayoutTests() {
   fresh();

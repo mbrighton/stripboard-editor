@@ -80,6 +80,10 @@ async function main() {
   ok(!(ro instanceof Promise) && /turned writing off/.test(ro.error) && agent().pending.length === 0, "read-only mode refuses at once instead of asking");
   agent().setReadOnly(false);
 
+  const look = agent().run("highlight", { component: "R1" }, () => {});
+  ok(!(look instanceof Promise) && look.ok && agent().pending.length === 0 && !agent().activity[0].write, "highlight is never held, and is listed as a read");
+  project().clearHighlight();
+
   fresh();
   agent().setApproval(false);
   const direct = agent().run("add_component", { part: "Resistor" });

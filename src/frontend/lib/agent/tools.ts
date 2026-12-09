@@ -473,6 +473,30 @@ const READ: Record<string, (a: Args) => unknown> = {
     return { issues, ok: issues.length === 0 };
   },
 
+  // Shows something on screen. It touches no design field, so the revision stays put.
+  highlight: (a) => {
+    const s = store();
+    const comp = a.component as string | undefined;
+    const netName = a.net as string | undefined;
+    if (comp !== undefined && netName !== undefined) return fail("Highlight one thing at a time: give a component or a net, not both.");
+    const note = s.showHighlights ? undefined : "The user has highlights switched off in the view menu, so nothing shows until they turn them on.";
+    if (comp === undefined && netName === undefined) {
+      s.clearHighlight();
+      return { highlighted: null, note };
+    }
+    if (comp !== undefined) {
+      const c = resolveComponent(comp);
+      s.setHighlightedPartId(c.id);
+      return { highlighted: c.label, note };
+    }
+    const q = netName!.trim().toLowerCase();
+    const hits = s.nets.filter((n) => n.name.toLowerCase() === q && pinsOfNet(n.id).size > 0);
+    if (hits.length === 0) return fail(`No net is named "${netName}". Nets: ${list(netViews().map((n) => n.name))}.`);
+    if (hits.length > 1) return fail(`Several nets are named "${netName}"; the editor can only show one of them.`);
+    s.setHighlightedNetId(hits[0].id);
+    return { highlighted: hits[0].name, pins: [...pinsOfNet(hits[0].id)].map(describeKey).sort(), note };
+  },
+
   search_parts: (a) => {
     const limit = (a.limit as number | undefined) ?? 10;
     return searchDefs(a.query as string)
