@@ -44,7 +44,7 @@ Then, in the client, ask it to connect to the editor and give it the pairing cod
 
 ## Approving changes
 
-The editor panel has an **Ask me before each change** switch, on by default. While it is on, every write the assistant asks for (including wires, cuts and auto-layout) waits in the panel with a plain description and Apply and Reject buttons; nothing changes until you choose. A rejected change is reported back to the assistant as a refusal. Reads are never held. If you edit the design while a change waits, the change is refused as out of date rather than overwriting your edit. Switch it off to let the assistant work without asking, or use Read only to stop all changes.
+The editor panel has an **Ask me before each change** switch, on by default. While it is on, every write the assistant asks for (including wires, cuts and auto-layout) waits in the panel with a plain description and Apply and Reject buttons; nothing changes until you choose. A rejected change is reported back to the assistant as a refusal. Related changes can be bundled by the assistant (`propose_changes`): you see one card listing every step and approve once; it is applied all or nothing and undone as one step. Reads are never held. If you edit the design while a change waits, the change is refused as out of date rather than overwriting your edit. Switch it off to let the assistant work without asking, or use Read only to stop all changes.
 
 ## Settings (environment variables)
 

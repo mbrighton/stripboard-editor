@@ -25,6 +25,14 @@ export function describeChange(name: string, a: Args): ChangeText {
       return one(`Change ${str(a.component)}'s package to ${str(a.package)}`);
     case "connect":
       return one(`Connect ${list(a.pins)}${a.net ? ` on net ${str(a.net)}` : ""}`);
+    case "propose_changes": {
+      const steps = Array.isArray(a.changes) ? (a.changes as { tool?: unknown; args?: Args }[]) : [];
+      const inner = steps.map((st) => describeChange(str(st.tool), st.args ?? {}));
+      return {
+        lines: [`${str(a.title) || "Several changes"}:`, ...inner.flatMap((c) => c.lines.map((l) => `  • ${l}`))],
+        caution: inner.some((c) => c.caution),
+      };
+    }
     case "add_circuit": {
       const parts = Array.isArray(a.parts) ? (a.parts as Args[]) : [];
       const conns = Array.isArray(a.connections) ? (a.connections as Args[]) : [];

@@ -14,7 +14,7 @@ Module._resolveFilename = function (request, ...rest) {
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
 const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
 const { registerAutoLayout } = require(path.join(OUT, "lib/agent/browser.js"));
-const { TOOL_DEFS } = require(path.join(OUT, "lib/agent/schema.js"));
+const { TOOL_DEFS, BATCHABLE } = require(path.join(OUT, "lib/agent/schema.js"));
 
 let failed = 0;
 function ok(cond, label) {
@@ -363,6 +363,98 @@ fresh();
   ok(run("highlight", { net: "SIG" }).ok, "it works in read-only mode");
   setWritesAllowed(true);
   store().clearHighlight();
+}
+
+console.log("\nbundled changes (propose_changes)");
+fresh();
+{
+  const writes = TOOL_DEFS.filter((d) => !d.readOnly).map((d) => d.name);
+  const left = writes.filter((n) => !BATCHABLE.includes(n)).sort();
+  ok(BATCHABLE.every((n) => writes.includes(n)), "every bundled tool is a real write tool");
+  ok(left.join() === "propose_changes,run_auto_layout,undo", "only undo, auto-layout and the bundle itself are left out");
+
+  const depth0 = store()._history.length;
+  const ok1 = run("propose_changes", {
+    title: "Pull-down on SIG",
+    changes: [
+      { tool: "add_component", args: { part: "Resistor", label: "R7", value: "10K" } },
+      { tool: "add_component", args: { part: "Resistor", label: "R8" } },
+      { tool: "set_value", args: { component: "R8", value: "4K7" } },
+      { tool: "connect", args: { pins: ["R7.1", "R8.1"], net: "SIG" } },
+    ],
+  });
+  ok(ok1.ok && ok1.data.title === "Pull-down on SIG" && ok1.data.steps.length === 4, "the steps run in order and each result is returned");
+  ok(store().components.length === 2 && store().components.find((c) => c.label === "R8").value === "4K7", "a later step sees what an earlier one made");
+  ok(run("get_netlist", {}).data.nets.some((n) => n.name === "SIG" && n.pins.join() === "R7.1,R8.1"), "the connection is made");
+  ok(store()._history.length === depth0 + 1, "the whole bundle is one undo step");
+  ok(run("undo", {}).ok && store().components.length === 0, "and undo takes all of it back");
+}
+fresh();
+{
+  run("add_component", { part: "Resistor", label: "R1" });
+  const before = signature();
+  const depth = store()._history.length;
+  const bad = run("propose_changes", {
+    title: "Will fail",
+    changes: [
+      { tool: "add_component", args: { part: "Resistor", label: "R2" } },
+      { tool: "set_value", args: { component: "R2", value: "1K" } },
+      { tool: "connect", args: { pins: ["R2.1", "Z9.1"], net: "X" } },
+      { tool: "add_component", args: { part: "Resistor", label: "R3" } },
+    ],
+  });
+  ok(!bad.ok && /Step 3 \(connect\) failed/.test(bad.error) && /No part is labelled/.test(bad.error) && /Nothing was changed/.test(bad.error), "a failing step is named, with the reason");
+  ok(signature() === before && store()._history.length === depth && !store().canRedo, "and nothing at all is kept, history and redo included");
+
+  const nested = run("propose_changes", { title: "t", changes: [{ tool: "propose_changes", args: {} }] });
+  ok(!nested.ok && /must be one of/.test(nested.error), "a bundle inside a bundle is refused by the schema");
+  const auto = run("propose_changes", { title: "t", changes: [{ tool: "run_auto_layout", args: {} }] });
+  ok(!auto.ok && /must be one of/.test(auto.error), "auto-layout is refused");
+  const rev = run("propose_changes", { title: "t", changes: [{ tool: "set_value", args: { component: "R1", value: "1", baseRevision: 1 } }] });
+  ok(!rev.ok && /baseRevision on propose_changes/.test(rev.error), "a step may not carry its own baseRevision");
+  const args = run("propose_changes", { title: "t", changes: [{ tool: "set_value", args: { component: "R1" } }] });
+  ok(!args.ok && /Step 1 \(set_value\): args.value is required/.test(args.error), "a step with bad arguments is refused before anything runs");
+  ok(!run("propose_changes", { title: "  ", changes: [{ tool: "set_value", args: { component: "R1", value: "1" } }] }).ok, "a blank title is refused");
+  ok(!run("propose_changes", { title: "t", changes: [] }).ok, "an empty list is refused");
+  ok(signature() === before, "none of those refusals changed anything");
+
+  const stale = run("propose_changes", { title: "t", baseRevision: getRevision() - 1, changes: [{ tool: "set_value", args: { component: "R1", value: "1" } }] });
+  ok(!stale.ok && /changed since/.test(stale.error), "a stale revision is refused");
+  setWritesAllowed(false);
+  ok(!run("propose_changes", { title: "t", changes: [{ tool: "set_value", args: { component: "R1", value: "1" } }] }).ok, "read-only mode refuses it");
+  setWritesAllowed(true);
+
+  const many = Array.from({ length: 51 }, () => ({ tool: "set_value", args: { component: "R1", value: "1" } }));
+  ok(/Too many steps/.test(run("propose_changes", { title: "t", changes: many }).error), "more than fifty steps is refused");
+
+  // a bundle can use the board tools
+  const board = run("propose_changes", {
+    title: "Place and wire",
+    changes: [
+      { tool: "add_component", args: { part: "Resistor", label: "R9" } },
+      { tool: "place_on_board", args: { component: "R1", row: 2, col: 2 } },
+      { tool: "place_on_board", args: { component: "R9", row: 8, col: 2 } },
+      { tool: "add_board_wire", args: { from: "2,2", to: "R9.1" } },
+    ],
+  });
+  ok(board.ok && board.data.board && store().board.wires.length === 1, "board steps work too, and the board's status is returned");
+}
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "A", pins: ["R1.1"] }, { net: "B", pins: ["R2.1"] }] });
+  run("place_on_board", { component: "R1", row: 2, col: 2 });
+  run("place_on_board", { component: "R2", row: 8, col: 2 });
+  for (const c of store().components) store().setFlexibleEndPos(c.id, { row: c.boardPos.row + 3, col: c.boardPos.col });
+  const before = signature();
+  const short = run("propose_changes", {
+    title: "Join A and B",
+    changes: [
+      { tool: "add_component", args: { part: "Resistor", label: "R5" } },
+      { tool: "add_board_wire", args: { from: "R1.1", to: "R2.1" } },
+    ],
+  });
+  ok(!short.ok && /Step 2 \(add_board_wire\) failed/.test(short.error) && /short nets/.test(short.error), "a step that would short two nets fails the bundle");
+  ok(signature() === before && !store().components.some((c) => c.label === "R5") && store().board.wires.length === 0, "and the earlier steps are rolled back with it");
 }
 
 console.log("\nauto-layout, which only the open editor page can run");

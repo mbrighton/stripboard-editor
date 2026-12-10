@@ -38,6 +38,18 @@ const partProps = {
   rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Clockwise turn of the schematic symbol." },
 };
 
+/**
+ * The writes propose_changes may bundle. Left out: undo (it would undo the
+ * bundle's own earlier steps), run_auto_layout (it waits on the solver, so it
+ * cannot sit inside one all-or-nothing step) and propose_changes itself.
+ */
+export const BATCHABLE = [
+  "add_component", "set_value", "set_package", "connect", "add_circuit", "remove_component", "rename_net",
+  "place_on_board", "add_board_wire", "remove_board_wire", "add_cut", "remove_cut",
+] as const;
+
+export const MAX_BATCH_STEPS = 50;
+
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "get_design_summary",
@@ -112,6 +124,34 @@ export const TOOL_DEFS: ToolDef[] = [
         baseRevision,
       },
       required: ["part"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_changes",
+    description:
+      `Make several related changes as one step the user approves once: give it a short title and the list of steps, each a tool name and its arguments (for example the parts, wires and cuts for one circuit). The user sees one card listing every step in plain words. Steps run in order, so a later step may use what an earlier one made (add a part, then connect it). All or nothing: if any step fails, none is kept and the error names the step. One undo step. Use it instead of many separate calls whenever the changes belong together. Up to ${MAX_BATCH_STEPS} steps. Not allowed inside it: undo, run_auto_layout (call it on its own) and propose_changes. Put baseRevision here, not on the steps.`,
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: 'What the changes do together, for example "Wire the reset LED".' },
+        changes: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              tool: { type: "string", enum: [...BATCHABLE] },
+              args: { type: "object", description: "The arguments that tool takes." },
+            },
+            required: ["tool", "args"],
+            additionalProperties: false,
+          },
+        },
+        baseRevision,
+      },
+      required: ["title", "changes"],
       additionalProperties: false,
     },
   },

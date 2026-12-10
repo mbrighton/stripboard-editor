@@ -25,7 +25,7 @@ import { boardView } from "@/components/stripboard/offBoard";
 import { cutFits, hasHole } from "@/components/stripboard/boardPattern";
 import { sameCut } from "@/components/stripboard/bodyCuts";
 import { GRID_SIZE } from "@/utils/schematicConstants";
-import { TOOL_DEFS } from "./schema";
+import { BATCHABLE, MAX_BATCH_STEPS, TOOL_DEFS } from "./schema";
 import { getAutoLayout } from "./browser";
 import { checkAgainst } from "./validate";
 
@@ -287,8 +287,13 @@ function connectPins(pinTexts: string[], netArg?: string): { net: string; pins: 
 
 // ── Editing ──────────────────────────────────────────
 
+// While a bundle (propose_changes) runs, its steps share the bundle's undo
+// step and rollback instead of each making their own.
+let bundling = false;
+
 /** Runs a change as one undo step; if it throws, puts the design back exactly as it was. */
 function mutate<T>(fn: () => T): T {
+  if (bundling) return fn();
   let result: T | undefined;
   let error: unknown = null;
   store().transact(() => {
@@ -521,6 +526,38 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     return mutate(() => {
       const id = placePart(spec, def);
       return partView(store().components.find((c) => c.id === id)!);
+    });
+  },
+
+  propose_changes: (a) => {
+    const steps = a.changes as { tool: string; args: Args }[];
+    if (steps.length > MAX_BATCH_STEPS) return fail(`Too many steps (${steps.length}); at most ${MAX_BATCH_STEPS} in one proposal. Split it into related groups.`);
+    if (!(a.title as string).trim()) return fail("Give the proposal a title the user can read.");
+    // everything that can be checked without changing anything, before the user is asked
+    steps.forEach((step, i) => {
+      const at = `Step ${i + 1} (${step.tool})`;
+      if (!(BATCHABLE as readonly string[]).includes(step.tool)) {
+        fail(step.tool === "run_auto_layout" ? `${at}: run_auto_layout cannot be part of a bundle; call it on its own afterwards.` : `${at}: ${step.tool} cannot be part of a bundle.`);
+      }
+      if (step.args.baseRevision !== undefined) fail(`${at}: put baseRevision on propose_changes, not on a step.`);
+      const bad = checkAgainst(DEFS.get(step.tool)!.inputSchema, step.args, "args");
+      if (bad) fail(`${at}: ${bad}`);
+    });
+    return mutate(() => {
+      bundling = true;
+      try {
+        const done = steps.map((step, i) => {
+          try {
+            return { tool: step.tool, result: WRITE[step.tool](step.args) };
+          } catch (e) {
+            if (e instanceof ToolError) throw new ToolError(`Step ${i + 1} (${step.tool}) failed: ${e.message} Nothing was changed.`);
+            throw e;
+          }
+        });
+        return { title: (a.title as string).trim(), steps: done, board: store().components.some((c) => c.boardPos) ? boardStatus() : undefined };
+      } finally {
+        bundling = false;
+      }
     });
   },
 

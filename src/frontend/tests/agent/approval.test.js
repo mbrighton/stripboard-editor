@@ -95,6 +95,20 @@ async function main() {
   agent().reject(agent().pending[0].id);
   await slow;
 
+  fresh();
+  const bundle = agent().run("propose_changes", { title: "Wire the LED", changes: [
+    { tool: "add_component", args: { part: "LED", label: "D1" } },
+    { tool: "connect", args: { pins: ["D1.A", "D1.K"] } },
+    { tool: "remove_component", args: { component: "D1" } },
+  ] }, () => {});
+  ok(bundle instanceof Promise && agent().pending.length === 1, "a bundle is one card, however many steps");
+  ok(agent().pending[0].lines[0] === "Wire the LED:" && agent().pending[0].lines.length === 4 && agent().pending[0].lines[1] === "  • Add LED as D1", "listing every step under its title");
+  ok(agent().pending[0].caution, "and it is marked if any step deletes something");
+  ok(project().components.length === 0, "nothing is made before the user decides");
+  await agent().approve(agent().pending[0].id);
+  const applied = await bundle;
+  ok(applied.ok && agent().activity[0].tool === "propose_changes", "Apply runs every step and the bundle is one entry in the feed");
+
   console.log("\ndescribing changes");
   ok(describeChange("connect", { pins: ["R1.2", "R2.1"], net: "SIG" }).lines[0] === "Connect R1.2, R2.1 on net SIG", "connect reads as a sentence");
   ok(describeChange("remove_component", { component: "R3" }).caution, "a delete asks for a second look");
