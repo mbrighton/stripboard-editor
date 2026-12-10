@@ -49,7 +49,7 @@ Editor tab --> lib/agent/tools.ts --> useProjectStore   (undo, nets, solver, bra
 
 Tools speak in component labels and pin names, never coordinates. Hand-building a project file in coordinates is the error-prone part.
 
-**Read:** `get_design_summary`, `list_components`, `get_netlist`, `get_board_state`, `search_parts`, `check_design`, `get_selection`, `render_view`.
+**Read:** `get_design_summary`, `list_components`, `get_netlist`, `get_board_state`, `get_strips`, `search_parts`, `check_design`, `get_selection`, `render_view`.
 
 **Status:** the tool layer in `lib/agent/` implements every tool below except `get_selection`, `render_view`, `run_auto_layout` and `highlight`. Those four need editor UI state (selection, canvas, the auto-layout worker) and arrive with the editor panel in phase 3.
 

@@ -77,6 +77,17 @@ export const TOOL_DEFS: ToolDef[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: "get_strips",
+    description:
+      "The board's copper. Each strip: its first and last hole, which way it runs, the nets and pins on it, the wires that end on it, and a group number. Strips with the same group are joined by jumper wires; a group marked short joins two nets. Also: the hole of every placed part pin (pinHoles), holes under part bodies, and drilled holes. Works on plain stripboard and on patterned boards. Strips with nothing on them are left out unless includeEmpty is true. Use it to see where cuts and wires are needed.",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      properties: { includeEmpty: { type: "boolean", description: "Also list strips with no pin or wire on them (default false; the list is capped at 150)." } },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "check_design",
     description:
       "Problems worth fixing: pins on no net, nets with a single pin, parts missing a value, parts not yet on the board, duplicate labels.",

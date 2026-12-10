@@ -20,6 +20,7 @@ import { nextNetName } from "@/utils/netColors";
 import { collectBoardPins, collectOccupiedHoles } from "@/components/stripboard/boardPins";
 import { getComponentPinPositions } from "@/components/stripboard/boardLayout";
 import { holeKey } from "@/components/stripboard/keys";
+import { findSegmentIndex } from "@/components/stripboard/stripSegments";
 import { analyse } from "@/hooks/useStripSegments";
 import { boardView } from "@/components/stripboard/offBoard";
 import { cutFits, hasHole } from "@/components/stripboard/boardPattern";
@@ -460,6 +461,68 @@ const READ: Record<string, (a: Args) => unknown> = {
       status: boardStatus(),
       placed: placed.map((c) => ({ label: c.label, row: c.boardPos!.row, col: c.boardPos!.col, rotation: c.rotation })),
       unplaced: s.components.filter((c) => !c.boardPos && !c.boardExcluded).map((c) => c.label),
+    };
+  },
+
+  // The copper: every strip with its holes, nets and pins, and which strips wires join.
+  get_strips: (a) => {
+    const s = store();
+    const view = boardView(s.components, s.componentDefs, s.netAssignments);
+    const an = analyse(s.board, view.components, s.componentDefs, view.netAssignments, s.nets);
+    const nameOf = (id: string) => s.nets.find((n) => n.id === id)?.name ?? id;
+    const placed = view.components.filter((c) => c.boardPos && !c.boardExcluded);
+    const pins = collectBoardPins(s.board, placed, s.componentDefs, view.netAssignments);
+    const pinHoles: Record<string, string> = {};
+    const onStrip = new Map<number, string[]>();
+    for (const c of placed) {
+      const def = defOf(c);
+      for (const p of getComponentPinPositions(c, def)) {
+        const text = pinText(c, p.pinId);
+        pinHoles[text] = holeText(p);
+        const i = findSegmentIndex(an.segments, p.row, p.col);
+        if (i >= 0) (onStrip.get(i) ?? onStrip.set(i, []).get(i)!).push(text);
+      }
+    }
+    const wireEnds = new Map<number, string[]>();
+    for (const w of s.board.wires) for (const end of [w.from, w.to]) {
+      const i = findSegmentIndex(an.segments, end.row, end.col);
+      if (i >= 0) (wireEnds.get(i) ?? wireEnds.set(i, []).get(i)!).push(w.id);
+    }
+    const groupOf = new Map<number, number>();
+    an.connectivity.forEach((g, gi) => g.segmentIndices.forEach((i) => groupOf.set(i, gi)));
+    const all = a.includeEmpty === true;
+    const MAX = 150;
+    const rows: unknown[] = [];
+    let skipped = 0;
+    an.segments.forEach((sg, i) => {
+      const used = onStrip.has(i) || wireEnds.has(i);
+      if (!all && !used) { skipped++; return; }
+      if (rows.length >= MAX) { skipped++; return; }
+      const end = { row: sg.endRow ?? sg.row, col: sg.endCol };
+      rows.push({
+        strip: i,
+        from: holeText({ row: sg.row, col: sg.startCol }),
+        to: holeText(end),
+        runs: sg.endRow !== undefined && sg.endRow !== sg.row ? "down a column" : "along a row",
+        holes: (end.row - sg.row + 1) * (end.col - sg.startCol + 1),
+        nets: sg.netIds.map(nameOf).sort(),
+        pins: (onStrip.get(i) ?? []).sort(),
+        wires: [...new Set(wireEnds.get(i) ?? [])],
+        group: groupOf.get(i),
+      });
+    });
+    const pinSet = new Set(pins.map((p) => holeKey(p.row, p.col)));
+    const occupied = collectOccupiedHoles(s.board, placed, s.componentDefs, pins);
+    return {
+      note: "Strips are listed by index. Strips in the same group are joined by jumper wires. Holes are \"row,col\", counted from 0.",
+      strips: rows,
+      emptyStripsLeftOut: skipped,
+      groups: an.connectivity
+        .map((g, gi) => ({ group: gi, strips: g.segmentIndices, wires: g.wireIds, nets: g.netIds.map(nameOf).sort(), short: g.hasConflict }))
+        .filter((g) => g.strips.length > 1 || g.short),
+      pinHoles,
+      underParts: [...occupied].filter((h) => !pinSet.has(h)).sort().slice(0, 300),
+      drilledHoles: s.board.cuts.filter((c) => c.kind === "hole").map((c) => holeText(c)),
     };
   },
 

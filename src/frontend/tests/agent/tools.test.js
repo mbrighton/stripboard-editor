@@ -13,6 +13,7 @@ Module._resolveFilename = function (request, ...rest) {
 
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
 const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
+const { stripboardMap } = require(path.join(OUT, "components/stripboard/boardPattern.js"));
 const { registerAutoLayout } = require(path.join(OUT, "lib/agent/browser.js"));
 const { TOOL_DEFS, BATCHABLE } = require(path.join(OUT, "lib/agent/schema.js"));
 
@@ -297,6 +298,19 @@ fresh();
   for (const c of store().components.filter((x) => x.boardPos)) store().setFlexibleEndPos(c.id, { row: c.boardPos.row + 3, col: c.boardPos.col });
   const st0 = run("get_board_state", {}).data;
   ok(Array.isArray(st0.wires) && Array.isArray(st0.cuts) && st0.status && Array.isArray(st0.status.incompleteNets), "get_board_state lists wires, cuts and a status");
+  const gs = run("get_strips", {});
+  ok(gs.ok && gs.data.strips.length > 0 && gs.data.pinHoles["R1.1"] === "2,2", "get_strips lists strips and the hole of each pin");
+  ok(gs.data.strips.some((x) => x.pins.includes("R1.1") && x.nets.includes("A") && x.from.split(",")[0] === "2"), "the strip holding R1.1 names its net and starts on its row");
+  ok(run("get_strips", { includeEmpty: true }).data.strips.length >= gs.data.strips.length, "includeEmpty lists at least as many strips");
+  {
+    const { rows, cols } = store().board;
+    store().setBoardPattern({ name: "test", map: stripboardMap(rows, cols) });
+    const pg = run("get_strips", {});
+    ok(pg.ok && pg.data.strips.length > 0, "get_strips works on a board with a pattern");
+    ok(run("get_board_state", {}).data.autoLayoutAvailable === false, "a patterned board reports auto-layout unavailable");
+    store().setBoardPattern(null);
+  }
+  ok(run("get_strips", { bogus: 1 }).ok === false, "get_strips refuses stray arguments");
   ok(st0.status.incompleteNets.includes("A") && st0.status.shorts.length === 0, "net A is not whole yet and nothing is shorted");
 
   const w = run("add_board_wire", { from: "R1.1", to: "R3.1" });
