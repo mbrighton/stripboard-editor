@@ -368,3 +368,14 @@ export const TOOL_DEFS: ToolDef[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
 ];
+
+// Every change carries a short reason, shown to the user in the approval card
+// and the feed. Optional in the schema so a call without one still works, but
+// the description asks for it every time.
+const reason = {
+  type: "string",
+  description: "One short sentence saying why you are making this change. The user reads it when deciding whether to approve. Always give one.",
+};
+for (const def of TOOL_DEFS) {
+  if (!def.readOnly) def.inputSchema.properties.reason = reason;
+}

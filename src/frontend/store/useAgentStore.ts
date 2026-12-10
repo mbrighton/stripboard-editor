@@ -8,7 +8,7 @@ import { Bridge, type BridgeState, type SocketCtor } from "@/lib/agent/bridge";
 import type { CallResult } from "@/lib/agent/protocol";
 import { TOOL_DEFS } from "@/lib/agent/schema";
 import { canUndoAgentChange, getRevision, isAsyncTool, preflight, runTool, runToolAsync, setWritesAllowed } from "@/lib/agent/tools";
-import { describeChange } from "@/lib/agent/describe";
+import { describeChange, reasonOf } from "@/lib/agent/describe";
 import { useProjectStore } from "@/store/useProjectStore";
 
 export interface ActivityEntry {
@@ -19,6 +19,8 @@ export interface ActivityEntry {
   ok: boolean;
   /** Why it failed, when it did. */
   error?: string;
+  /** Why the assistant gave for it, if it did. */
+  reason: string;
   /** True for a call that may have changed the design. */
   write: boolean;
   undone: boolean;
@@ -31,6 +33,8 @@ export interface PendingChange {
   tool: string;
   lines: string[];
   caution: boolean;
+  /** Why the assistant says it wants this, in its words; empty when it gave none. */
+  reason: string;
 }
 
 interface AgentState {
@@ -74,7 +78,7 @@ const waiting = new Map<number, { name: string; args: Record<string, unknown>; r
 export function describeCall(name: string, args: Record<string, unknown>): string {
   const parts: string[] = [];
   for (const [k, v] of Object.entries(args)) {
-    if (k === "baseRevision" || v === undefined) continue;
+    if (k === "baseRevision" || k === "reason" || v === undefined) continue;
     const text = Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ") : typeof v === "string" ? v : JSON.stringify(v);
     parts.push(`${k}=${text}`);
   }
@@ -92,6 +96,7 @@ function record(name: string, args: Record<string, unknown>, result: CallResult)
     at: Date.now(),
     tool: name,
     summary: describeCall(name, args),
+    reason: reasonOf(args),
     ok: result.ok,
     error: result.ok ? undefined : result.error,
     write,
@@ -191,7 +196,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (bad) return execute(name, args);
     const id = nextPending++;
     const change = describeChange(name, args);
-    set((st) => ({ pending: [...st.pending, { id, at: Date.now(), tool: name, lines: change.lines, caution: change.caution }] }));
+    set((st) => ({ pending: [...st.pending, { id, at: Date.now(), tool: name, lines: change.lines, caution: change.caution, reason: reasonOf(args) }] }));
     hold?.();
     return new Promise<CallResult>((resolve) => waiting.set(id, { name, args, resolve }));
   },

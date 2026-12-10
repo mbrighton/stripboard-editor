@@ -11,7 +11,8 @@ Module._resolveFilename = function (request, ...rest) {
 };
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
 const { useAgentStore } = require(path.join(OUT, "store/useAgentStore.js"));
-const { describeChange } = require(path.join(OUT, "lib/agent/describe.js"));
+const { TOOL_DEFS } = require(path.join(OUT, "lib/agent/schema.js"));
+const { describeChange, reasonOf } = require(path.join(OUT, "lib/agent/describe.js"));
 
 let failed = 0;
 function ok(cond, label) {
@@ -108,6 +109,33 @@ async function main() {
   await agent().approve(agent().pending[0].id);
   const applied = await bundle;
   ok(applied.ok && agent().activity[0].tool === "propose_changes", "Apply runs every step and the bundle is one entry in the feed");
+
+  console.log("\ngiving a reason");
+  ok(TOOL_DEFS.filter((d) => !d.readOnly).every((d) => d.inputSchema.properties.reason && /Always give one/.test(d.inputSchema.properties.reason.description)), "every write tool asks for a reason");
+  ok(TOOL_DEFS.filter((d) => d.readOnly).every((d) => !d.inputSchema.properties.reason), "reads do not");
+  fresh();
+  const why = agent().run("add_component", { part: "Resistor", value: "1K", reason: "Limits the LED current to about 2 mA" }, () => {});
+  ok(agent().pending[0].reason === "Limits the LED current to about 2 mA" && agent().pending[0].lines.length === 1 && !/Limits/.test(agent().pending[0].lines[0]), "the card carries the reason apart from the description");
+  await agent().approve(agent().pending[0].id);
+  await why;
+  ok(project().components.length === 1 && agent().activity[0].reason === "Limits the LED current to about 2 mA" && !/reason/.test(agent().activity[0].summary), "the change still runs, and the feed keeps the reason out of the summary");
+  agent().run("add_component", { part: "Resistor" }, () => {});
+  ok(agent().pending[0].reason === "", "a call without one has an empty reason");
+  agent().rejectAll();
+  agent().run("propose_changes", { title: "Pair", reason: "Both are needed for the divider", changes: [
+    { tool: "add_component", args: { part: "Resistor", label: "R5", reason: "Upper leg" } },
+    { tool: "add_component", args: { part: "Resistor", label: "R6" } },
+  ] }, () => {});
+  ok(agent().pending[0].reason === "Both are needed for the divider" && agent().pending[0].lines.join("|") === "Pair:|  • Add Resistor as R5 (Upper leg)|  • Add Resistor as R6", "a bundle has its own reason, and steps may give theirs");
+  agent().rejectAll();
+  ok(reasonOf({ reason: "  a\n  b  " }) === "a b" && reasonOf({ reason: "x".repeat(400) }).length === 300 && reasonOf({}) === "" && reasonOf({ reason: 5 }) === "", "a reason is tidied and cut to a sentence or two");
+  const bundleOk = await (async () => {
+    fresh();
+    const p = agent().run("propose_changes", { title: "T", reason: "r", changes: [{ tool: "add_component", args: { part: "Resistor", reason: "step reason" } }] }, () => {});
+    await agent().approve(agent().pending[0].id);
+    return (await p).ok;
+  })();
+  ok(bundleOk, "a reason on the bundle and its steps does not trip the argument checks");
 
   console.log("\ndescribing changes");
   ok(describeChange("connect", { pins: ["R1.2", "R2.1"], net: "SIG" }).lines[0] === "Connect R1.2, R2.1 on net SIG", "connect reads as a sentence");

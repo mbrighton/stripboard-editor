@@ -8,6 +8,12 @@ const str = (v: unknown) => (typeof v === "string" ? v : v === undefined ? "" : 
 const list = (v: unknown) => (Array.isArray(v) ? v.map(str).join(", ") : str(v));
 const kindWord = (k: unknown) => (k === "hole" ? "drill the hole at" : k === "below" ? "cut down the column below" : "cut the strip after");
 
+/** The reason the assistant gave for a change, trimmed to a sentence or two; empty when it gave none. */
+export function reasonOf(a: Args): string {
+  const r = typeof a.reason === "string" ? a.reason.replace(/\s+/g, " ").trim() : "";
+  return r.length > 300 ? `${r.slice(0, 299)}…` : r;
+}
+
 export interface ChangeText {
   lines: string[];
   /** Deletes or rearranges more than one thing: worth a second look. */
@@ -27,7 +33,12 @@ export function describeChange(name: string, a: Args): ChangeText {
       return one(`Connect ${list(a.pins)}${a.net ? ` on net ${str(a.net)}` : ""}`);
     case "propose_changes": {
       const steps = Array.isArray(a.changes) ? (a.changes as { tool?: unknown; args?: Args }[]) : [];
-      const inner = steps.map((st) => describeChange(str(st.tool), st.args ?? {}));
+      const inner = steps.map((st) => {
+        const c = describeChange(str(st.tool), st.args ?? {});
+        const why = reasonOf(st.args ?? {});
+        // a step's own reason goes after its first line
+        return why ? { ...c, lines: [`${c.lines[0]} (${why})`, ...c.lines.slice(1)] } : c;
+      });
       return {
         lines: [`${str(a.title) || "Several changes"}:`, ...inner.flatMap((c) => c.lines.map((l) => `  • ${l}`))],
         caution: inner.some((c) => c.caution),
@@ -59,7 +70,7 @@ export function describeChange(name: string, a: Args): ChangeText {
     case "undo":
       return one("Undo the assistant's last change");
     default: {
-      const rest = Object.entries(a).filter(([k, v]) => k !== "baseRevision" && v !== undefined).map(([k, v]) => `${k}=${list(v)}`);
+      const rest = Object.entries(a).filter(([k, v]) => k !== "baseRevision" && k !== "reason" && v !== undefined).map(([k, v]) => `${k}=${list(v)}`);
       return one(rest.length ? `${name} ${rest.join(" ")}` : name);
     }
   }

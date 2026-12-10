@@ -106,6 +106,7 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
                   {p.lines.map((line, i) => (
                     <div key={i} className="text-neutral-900 dark:text-neutral-100 break-words">{line}</div>
                   ))}
+                  {p.reason && <div className="text-sm italic text-neutral-700 dark:text-neutral-300 break-words">Why: {p.reason}</div>}
                   {p.caution && <div className="text-xs text-amber-800 dark:text-amber-300">This replaces or deletes existing work. You can undo it afterwards.</div>}
                 </div>
                 <button onClick={() => void approve(p.id)} className={`${btn} bg-[#113768] text-white border-transparent hover:bg-[#0d2a50] dark:hover:bg-[#0d2a50]`}>Apply</button>
@@ -140,7 +141,7 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
               {activity.map((e) => (
                 <li key={e.id} className={`flex gap-2 ${e.write ? "text-neutral-800 dark:text-neutral-200" : "text-neutral-500 dark:text-neutral-400"}`}>
                   <span className="w-14 flex-shrink-0 text-neutral-400">{ago(e.at)}</span>
-                  <span className={`truncate ${e.undone ? "line-through" : ""} ${e.ok ? "" : "text-red-600 dark:text-red-400"}`} title={e.error ?? e.summary}>
+                  <span className={`truncate ${e.undone ? "line-through" : ""} ${e.ok ? "" : "text-red-600 dark:text-red-400"}`} title={[e.error ?? e.summary, e.reason && `Why: ${e.reason}`].filter(Boolean).join("\n")}>
                     {e.summary}{e.ok ? "" : e.error?.startsWith("The user rejected") ? " — rejected" : ` — ${e.error}`}
                   </span>
                   {e.undone && <span className="text-neutral-400">undone</span>}
