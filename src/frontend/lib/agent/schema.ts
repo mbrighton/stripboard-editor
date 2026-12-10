@@ -48,7 +48,7 @@ const partProps = {
 export const BATCHABLE = [
   "add_component", "set_value", "set_package", "connect", "add_circuit", "remove_component", "rename_net",
   "place_on_board", "add_board_wire", "remove_board_wire", "add_cut", "remove_cut",
-  "move_component", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
+  "move_component", "rotate_on_board", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
 ] as const;
 
 export const MAX_BATCH_STEPS = 50;
@@ -151,13 +151,14 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "move_component",
     description:
-      "Move and/or turn a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy), and/or to a rotation. Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
+      "Move, turn and/or mirror a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy), and/or to a rotation, and/or a mirror setting. get_schematic shows each part's rotation and mirror. Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
     readOnly: false,
     inputSchema: {
       type: "object",
       properties: {
         component: { type: "string", description: 'The part, for example "R1".' },
         rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Turn the symbol to this clockwise angle (absolute, not a step). Wires on its pins follow. Can be given alone." },
+        mirrored: { type: "boolean", description: "Flip the symbol left to right (true) or back (false). Absolute, not a toggle. Mirroring a turned part also changes its rotation number (90 becomes 270) so it keeps pointing the same way; give rotation too to set the angle you want. Wires on its pins follow." },
         x: { type: "number", description: "New x of the part's origin (with y)." },
         y: { type: "number", description: "New y of the part's origin (with x)." },
         dx: { type: "number", description: "Move right by this much (negative: left)." },
@@ -165,6 +166,22 @@ export const TOOL_DEFS: ToolDef[] = [
         baseRevision,
       },
       required: ["component"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "rotate_on_board",
+    description:
+      "Turn a part that is already on the stripboard, in place, to a clockwise angle (absolute: 0, 90, 180 or 270). A part with a fixed body keeps its top-left corner; a resistor, diode or other two-legged part keeps pin 1 and its second leg lies on the side the angle gives (0 below, 90 left, 180 above, 270 right, at the part's default span). Refused if it would leave the board or overlap a part. The board has no mirror: a real part cannot be flipped, so turn it by 180 to swap its ends. The result lists every pin's hole. Cuts are not replanned. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'The part\'s label, for example "U1".' },
+        rotation: { type: "integer", enum: [0, 90, 180, 270] },
+        baseRevision,
+      },
+      required: ["component", "rotation"],
       additionalProperties: false,
     },
   },

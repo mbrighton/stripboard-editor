@@ -26,8 +26,11 @@ export function describeChange(name: string, a: Args): ChangeText {
     case "add_component":
       return one(`Add ${str(a.part)}${a.label ? ` as ${str(a.label)}` : ""}${a.value ? `, value ${str(a.value)}` : ""}${a.package ? `, package ${str(a.package)}` : ""}`);
     case "move_component":
-      if (a.x === undefined && a.dx === undefined && a.dy === undefined) return one(`Turn ${str(a.component)} to ${str(a.rotation)}° on the schematic`);
-      return one((a.x !== undefined ? `Move ${str(a.component)} on the schematic to ${str(a.x)}, ${str(a.y)}` : `Move ${str(a.component)} on the schematic by ${str(a.dx ?? 0)}, ${str(a.dy ?? 0)}`) + (a.rotation !== undefined ? `, turned to ${str(a.rotation)}°` : ""));
+      if (a.x === undefined && a.dx === undefined && a.dy === undefined) {
+        const bits = [a.rotation !== undefined ? `turn to ${str(a.rotation)}°` : "", a.mirrored !== undefined ? (a.mirrored ? "mirror" : "unmirror") : ""].filter(Boolean);
+        return one(`On the schematic, ${bits.join(" and ")} ${str(a.component)}`);
+      }
+      return one((a.x !== undefined ? `Move ${str(a.component)} on the schematic to ${str(a.x)}, ${str(a.y)}` : `Move ${str(a.component)} on the schematic by ${str(a.dx ?? 0)}, ${str(a.dy ?? 0)}`) + (a.rotation !== undefined ? `, turned to ${str(a.rotation)}°` : "") + (a.mirrored !== undefined ? (a.mirrored ? ", mirrored" : ", not mirrored") : ""));
     case "move_wire":
       return one(`Slide schematic wire ${str(a.wire)} by ${str(a.dx ?? 0)}, ${str(a.dy ?? 0)}`);
     case "add_schematic_wire":
@@ -66,6 +69,8 @@ export function describeChange(name: string, a: Args): ChangeText {
       return one(`Delete ${str(a.component)} (its net labels go with it)`, true);
     case "rename_net":
       return one(`Rename net ${str(a.net)} to ${str(a.name)}`);
+    case "rotate_on_board":
+      return one(`Turn ${str(a.component)} on the board to ${str(a.rotation)}°`);
     case "place_on_board":
       return one(`Place ${str(a.component)} on the board at row ${str(a.row)}, column ${str(a.col)}${a.rotation !== undefined ? `, turned ${str(a.rotation)}°` : ""}`);
     case "add_board_wire":

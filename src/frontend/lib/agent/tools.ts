@@ -860,6 +860,13 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     };
   },
 
+  // Turns a part that is already on the board, in place (pin 1 or the top-left corner stays put).
+  rotate_on_board: (a) => {
+    const comp = resolveComponent(a.component as string);
+    if (!comp.boardPos) return fail(`${comp.label} is not on the board yet. Place it first with place_on_board.`);
+    return WRITE.place_on_board({ component: a.component, row: comp.boardPos.row, col: comp.boardPos.col, rotation: a.rotation });
+  },
+
   undo: () => {
     const s = store();
     if (!lastWrite) return fail("Nothing to undo: no change has been made through these tools in this session.");
@@ -931,17 +938,23 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     const abs = a.x !== undefined || a.y !== undefined;
     const rel = a.dx !== undefined || a.dy !== undefined;
     const turn = a.rotation as Component["rotation"] | undefined;
+    const flip = a.mirrored as boolean | undefined;
     if (abs && rel) return fail("Give x and y, or dx and dy, not both.");
-    if (!abs && !rel && turn === undefined) return fail("Give where the part goes (x and y, or dx and dy), a rotation, or both.");
+    if (!abs && !rel && turn === undefined && flip === undefined) return fail("Give where the part goes (x and y, or dx and dy), a rotation, a mirror setting, or any of them together.");
     if (abs && (a.x === undefined || a.y === undefined)) return fail("Give both x and y.");
     const cur = comp.schematicPos;
     const to = abs ? spotOf(a.x as number, a.y as number) : spotOf(cur.x + snapToGrid((a.dx as number | undefined) ?? 0), cur.y + snapToGrid((a.dy as number | undefined) ?? 0));
     const now = comp.schematicRotation ?? 0;
-    const steps = turn === undefined ? 0 : ((turn - now) / 90 + 4) % 4;
-    if (to.x === cur.x && to.y === cur.y && steps === 0) return { label: comp.label, x: cur.x, y: cur.y, rotation: now, note: "It is already there." };
-    checkSpot(defOf(comp).symbol, turn ?? now, comp.schematicMirrored ?? false, to, comp.id, comp.label);
+    const mirrorNow = comp.schematicMirrored ?? false;
+    const flipIt = flip !== undefined && flip !== mirrorNow;
+    // Mirroring turns the stored rotation round (90 becomes 270) so the part keeps pointing the same way.
+    const afterFlip = flipIt ? ((360 - now) % 360) : now;
+    const steps = turn === undefined ? 0 : ((turn - afterFlip) / 90 + 4) % 4;
+    if (to.x === cur.x && to.y === cur.y && steps === 0 && !flipIt) return { label: comp.label, x: cur.x, y: cur.y, rotation: now, mirrored: mirrorNow, note: "It is already like that." };
+    checkSpot(defOf(comp).symbol, (turn ?? afterFlip) as Component["rotation"], flip ?? mirrorNow, to, comp.id, comp.label);
     const before = namedNets();
     return mutate(() => {
+      if (flipIt) store().mirrorSchematicComponent(comp.id);
       for (let i = 0; i < steps; i++) store().rotateSchematicComponent(comp.id);
       if (to.x !== cur.x || to.y !== cur.y) dragBy([comp.id], [], { x: to.x - cur.x, y: to.y - cur.y });
       const lost = checkNets(before);

@@ -596,6 +596,36 @@ fresh();
   ok(!run("place_on_board", { component: "U1", row: 2, col: 5, rotation: 45 }).ok, "a bad angle is refused");
 }
 
+console.log("\nmirror and rotate existing parts");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "Q1", part: "def-npn", x: 200, y: 200 }, { ref: "R1", part: "Resistor", x: 500, y: 200 }], connections: [{ net: "N", pins: ["Q1.C", "R1.1"] }] });
+  const q = () => run("get_schematic", {}).data.components.find((c) => c.label === "Q1");
+  ok(q().mirrored === false, "a part starts unmirrored");
+  const px = () => q().pins.map((p) => p.x).join(",");
+  const before = px();
+  const m = run("move_component", { component: "Q1", mirrored: true });
+  ok(m.ok && m.data.mirrored === true && q().mirrored === true && px() !== before, "mirrored flips the symbol and its pins");
+  ok(run("move_component", { component: "Q1", mirrored: true }).data.note, "mirroring what is mirrored says so");
+  ok(run("move_component", { component: "Q1", mirrored: false }).ok && px() === before, "and mirroring back restores it");
+  ok(run("get_netlist", {}).data.nets.find((n) => n.pins.includes("Q1.C")).pins.includes("R1.1"), "the connection survives a flip");
+  const both = run("move_component", { component: "Q1", mirrored: true, rotation: 90, dx: 0, dy: 100 });
+  ok(both.ok && both.data.rotation === 90 && both.data.mirrored === true && both.data.y === 300, "mirror, turn and move together" + (both.ok ? " " + JSON.stringify([both.data.rotation, both.data.mirrored, both.data.x, both.data.y]) : ": " + both.error));
+  ok(run("undo", {}).ok && q().mirrored === false && q().rotation === 0 && q().y === 200, "one undo takes all three back");
+
+  const rb = run("rotate_on_board", { component: "Q1", rotation: 90 });
+  ok(!rb.ok && /not on the board/.test(rb.error), "a part not yet on the board cannot be turned there");
+  run("place_on_board", { component: "Q1", row: 5, col: 5 });
+  run("place_on_board", { component: "R1", row: 15, col: 12 });
+  const t = run("rotate_on_board", { component: "Q1", rotation: 90 });
+  ok(t.ok && t.data.rotation === 90 && t.data.row >= 5, "a fixed part turns on the board");
+  ok(run("rotate_on_board", { component: "Q1", rotation: 0 }).data.rotation === 0, "and turns back");
+  const r = run("rotate_on_board", { component: "R1", rotation: 180 });
+  ok(r.ok && r.data.pins["R1.2"] === "11,12", "a resistor's second leg goes where the angle says" + (r.ok ? "" : ": " + r.error));
+  ok(!run("rotate_on_board", { component: "R1", rotation: 45 }).ok, "an odd angle is refused");
+  ok(run("propose_changes", { title: "Turn", changes: [{ tool: "rotate_on_board", args: { component: "R1", rotation: 0 } }, { tool: "move_component", args: { component: "R1", mirrored: true } }] }).ok, "both may sit in a bundle");
+}
+
 async function autoLayoutTests() {
   fresh();
   run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "N", pins: ["R1.2", "R2.1"] }] });
