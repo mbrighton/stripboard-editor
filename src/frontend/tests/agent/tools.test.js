@@ -626,6 +626,28 @@ fresh();
   ok(run("propose_changes", { title: "Turn", changes: [{ tool: "rotate_on_board", args: { component: "R1", rotation: 0 } }, { tool: "move_component", args: { component: "R1", mirrored: true } }] }).ok, "both may sit in a bundle");
 }
 
+console.log("\nnet labels: rotate and mirror");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "GND", pins: ["R1.1", "R2.1"] }, { net: "SIG", pins: ["R1.2", "R2.2"] }] });
+  const labels = () => run("get_schematic", {}).data.labels;
+  const l0 = labels().find((l) => l.name === "SIG");
+  ok(l0 && l0.id, "get_schematic lists labels with ids");
+  const rot = l0.rotation === 90 ? 180 : 90;
+  const r = run("orient_label", { label: l0.id, rotation: rot });
+  ok(r.ok && r.data.rotation === rot && r.data.at === l0.at, "a label turns about its connection point");
+  run("orient_label", { label: l0.id, rotation: 90 });
+  const f = run("orient_label", { label: l0.id, mirror: true });
+  ok(f.ok && f.data.rotation === 270 && f.data.at === l0.at, "mirroring swaps 90 and 270 and stays put");
+  ok(run("orient_label", { label: l0.id, rotation: 0 }).ok && run("orient_label", { label: l0.id, mirror: true }).data.note, "mirroring a label at 0 changes nothing, and says so");
+  const both = run("orient_label", { label: l0.id, rotation: 90, mirror: true });
+  ok(both.ok && both.data.rotation === 90, "mirror then rotate ends at the angle asked for");
+  ok(run("get_netlist", {}).data.nets.find((n) => n.name === "SIG").pins.length === 2, "the net still holds");
+  ok(!run("orient_label", { label: "nope", rotation: 90 }).ok && !run("orient_label", { label: l0.id }).ok && !run("orient_label", { label: l0.id, rotation: 45 }).ok, "an unknown label, no change or an odd angle is refused");
+  const st = signature();
+  ok(run("undo", {}).ok && signature() !== st, "one undo takes it back");
+}
+
 async function autoLayoutTests() {
   fresh();
   run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "N", pins: ["R1.2", "R2.1"] }] });

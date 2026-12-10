@@ -48,7 +48,7 @@ const partProps = {
 export const BATCHABLE = [
   "add_component", "set_value", "set_package", "connect", "add_circuit", "remove_component", "rename_net",
   "place_on_board", "add_board_wire", "remove_board_wire", "add_cut", "remove_cut",
-  "move_component", "rotate_on_board", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
+  "move_component", "rotate_on_board", "orient_label", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
 ] as const;
 
 export const MAX_BATCH_STEPS = 50;
@@ -182,6 +182,23 @@ export const TOOL_DEFS: ToolDef[] = [
         baseRevision,
       },
       required: ["component", "rotation"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "orient_label",
+    description:
+      "Turn and/or mirror a net label (a ground or power symbol or a plain label) on the schematic, about its connection point, so what it joins stays joined. rotation is absolute (0, 90, 180 or 270 clockwise). mirror: true flips it left to right, which swaps 90 and 270 and leaves 0 and 180 as they are; when both are given the mirror comes first and the rotation then sets the final angle. Name the label by the id get_schematic lists. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        label: { type: "string", description: "The label's id, from get_schematic." },
+        rotation: { type: "integer", enum: [0, 90, 180, 270] },
+        mirror: { type: "boolean", description: "Flip left to right." },
+        baseRevision,
+      },
+      required: ["label"],
       additionalProperties: false,
     },
   },

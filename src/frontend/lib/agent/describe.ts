@@ -69,6 +69,10 @@ export function describeChange(name: string, a: Args): ChangeText {
       return one(`Delete ${str(a.component)} (its net labels go with it)`, true);
     case "rename_net":
       return one(`Rename net ${str(a.net)} to ${str(a.name)}`);
+    case "orient_label": {
+      const bits = [a.mirror === true ? "mirror it" : "", a.rotation !== undefined ? `turn it to ${str(a.rotation)}°` : ""].filter(Boolean);
+      return one(`Net label ${str(a.label)}: ${bits.join(", ")}`);
+    }
     case "rotate_on_board":
       return one(`Turn ${str(a.component)} on the board to ${str(a.rotation)}°`);
     case "place_on_board":

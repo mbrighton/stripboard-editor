@@ -143,6 +143,7 @@ async function main() {
   ok(/by 20, 0/.test(describeChange("move_component", { component: "R1", dx: 20 }).lines[0]), "a move by an amount reads as a sentence");
   ok(/Disconnect R1.2, Q1.B/.test(describeChange("disconnect", { pins: ["R1.2", "Q1.B"] }).lines[0]), "disconnect reads as a sentence");
   ok(!describeChange("add_schematic_wire", { from: "R1.2", to: "R2.1" }).lines[0].includes("{"), "a wire reads as a sentence");
+  ok(describeChange("orient_label", { label: "ab12", mirror: true, rotation: 90 }).lines[0] === "Net label ab12: mirror it, turn it to 90°", "a label turn reads as a sentence");
   ok(describeChange("remove_component", { component: "R3" }).caution, "a delete asks for a second look");
   ok(!describeChange("set_value", { component: "R1", value: "1K" }).caution, "a value change does not");
   const circuit = describeChange("add_circuit", { parts: [{ ref: "R1", part: "Resistor", value: "10K" }, { part: "LED" }], connections: [{ net: "GND", pins: ["R1.1", "D1.K"] }] });

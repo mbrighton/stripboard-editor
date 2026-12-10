@@ -8,7 +8,7 @@
 // Connections are made with net labels on the pins, which join by name, so
 // nothing here routes wires or touches coordinates except to find a free spot.
 
-import type { Component, ComponentDef, Cut, Net, NetLabelKind } from "@/types";
+import type { Component, ComponentDef, Cut, Net, NetLabel, NetLabelKind } from "@/types";
 import { useProjectStore } from "@/store/useProjectStore";
 import { defaultPackageId, packageOptions } from "@/components/stripboard/packageBodies";
 import { resolveComponentDef } from "@/utils/resolveComponentDef";
@@ -959,6 +959,24 @@ const WRITE: Record<string, (a: Args) => unknown> = {
       if (to.x !== cur.x || to.y !== cur.y) dragBy([comp.id], [], { x: to.x - cur.x, y: to.y - cur.y });
       const lost = checkNets(before);
       return { ...partOnSchematic(store().components.find((c) => c.id === comp.id)!), ...lostNote(lost) };
+    });
+  },
+
+  // A net label turns about its connection point, so what it joins stays joined.
+  orient_label: (a) => {
+    const label = store().netLabels.find((l) => l.id === a.label) ?? fail(`No net label has the id "${a.label}". get_schematic lists them.`);
+    const turn = a.rotation as NetLabel["rotation"] | undefined;
+    const flip = a.mirror === true;
+    if (turn === undefined && !flip) return fail("Give a rotation, mirror: true, or both.");
+    const after = flip ? ((360 - label.rotation) % 360) : label.rotation;
+    if ((turn === undefined || turn === label.rotation) && (!flip || after === label.rotation)) {
+      return { id: label.id, name: label.name, rotation: label.rotation, note: flip && turn === undefined ? "Mirroring a label turned 0 or 180 degrees changes nothing." : "It is already like that." };
+    }
+    return mutate(() => {
+      if (flip) store().transformSchematicSelection([], [], [label.id], "mirror", label.pos);
+      if (turn !== undefined) store().updateNetLabel(label.id, { rotation: turn });
+      const now = store().netLabels.find((l) => l.id === label.id)!;
+      return { id: now.id, kind: now.kind, name: now.name, at: ptText(now.pos), rotation: now.rotation };
     });
   },
 
