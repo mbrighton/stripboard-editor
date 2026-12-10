@@ -453,6 +453,8 @@ const READ: Record<string, (a: Args) => unknown> = {
       rows: s.board.rows,
       cols: s.board.cols,
       pattern: s.board.pattern?.name ?? "stripboard",
+      // Auto-layout only works on plain stripboard; with a pattern the user lays parts out by hand.
+      autoLayoutAvailable: !s.board.pattern,
       cuts: s.board.cuts.map((c) => ({ row: c.row, col: c.col, kind: c.kind ?? "between" })),
       wires: s.board.wires.map((w) => ({ id: w.id, from: holeText(w.from), to: holeText(w.to) })),
       status: boardStatus(),

@@ -72,7 +72,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "get_board_state",
-    description: "The stripboard: its size and pattern, where each placed part sits, which parts are still unplaced, every cut and jumper wire (wires with their ids), and its status: shorted groups and nets not yet complete.",
+    description: "The stripboard: its size and pattern, where each placed part sits, which parts are still unplaced, every cut and jumper wire (wires with their ids), whether auto-layout is available (only on plain stripboard, not on a patterned board), and its status: shorted groups and nets not yet complete.",
     readOnly: true,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
@@ -243,7 +243,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "run_auto_layout",
     description:
-      "Run the editor's auto-layout: it arranges every unlocked part on the stripboard and plans the cuts and link wires so the board matches the schematic. Same solver as the Auto-layout button. Can take from seconds to minutes; the user sees its progress bar. Replaces the positions of unlocked parts, so ask before running it on a board the user has arranged by hand. Not available for boards with a pattern. One undo step.",
+      "Run the editor's auto-layout: it arranges every unlocked part on the stripboard and plans the cuts and link wires so the board matches the schematic. Same solver as the Auto-layout button. Can take from seconds to minutes; the user sees its progress bar. Replaces the positions of unlocked parts, so ask before running it on a board the user has arranged by hand. Plain stripboard only: do not offer or suggest it for a board with a pattern (get_board_state says autoLayoutAvailable). One undo step.",
     readOnly: false,
     slow: true,
     inputSchema: {

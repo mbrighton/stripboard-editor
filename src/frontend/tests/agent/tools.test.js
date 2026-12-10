@@ -329,6 +329,7 @@ fresh();
   ok(/wire ends/.test(run("add_cut", { row: 5, col: 5, kind: "hole" }).error), "nor can a wire end's hole");
   ok(!run("add_cut", { row: 500, col: 1 }).ok && /does not fit/.test(run("add_cut", { row: 500, col: 1 }).error), "a cut off the board is refused");
   ok(/pattern/.test(run("add_cut", { row: 3, col: 3, kind: "below" }).error), '"below" is refused on a plain board');
+  ok(run("get_board_state", {}).data.autoLayoutAvailable === true, "a plain board reports auto-layout available");
   ok(run("remove_cut", { row: 4, col: 4, kind: "hole" }).ok && run("get_board_state", {}).data.cuts.length === 1, "remove_cut mends one");
   ok(/no between cut/.test(run("remove_cut", { row: 9, col: 9 }).error), "an absent cut is refused");
 
