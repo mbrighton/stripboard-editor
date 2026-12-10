@@ -14,7 +14,7 @@ import { defaultPackageId, packageOptions } from "@/components/stripboard/packag
 import { resolveComponentDef } from "@/utils/resolveComponentDef";
 import { getSymbolDef } from "@/data/symbolDefs";
 import { transformPoint } from "@/components/schematic/SymbolRenderer";
-import { findFreeSpot, partBox, schematicPinPoints, type Box } from "@/components/schematic/schematicGeometry";
+import { axisLockFor, findFreeSpot, partBox, schematicPinPoints, type Box } from "@/components/schematic/schematicGeometry";
 import { netLabelBounds } from "@/components/schematic/SchematicNetLabel";
 import { nextNetName } from "@/utils/netColors";
 import { collectBoardPins, collectOccupiedHoles } from "@/components/stripboard/boardPins";
@@ -25,7 +25,7 @@ import { analyse } from "@/hooks/useStripSegments";
 import { boardView } from "@/components/stripboard/offBoard";
 import { cutFits, hasHole } from "@/components/stripboard/boardPattern";
 import { sameCut } from "@/components/stripboard/bodyCuts";
-import { GRID_SIZE } from "@/utils/schematicConstants";
+import { GRID_SIZE, snapToGrid } from "@/utils/schematicConstants";
 import { BATCHABLE, MAX_BATCH_STEPS, TOOL_DEFS } from "./schema";
 import { getAutoLayout } from "./browser";
 import { checkAgainst } from "./validate";
@@ -319,13 +319,15 @@ function checkPackage(def: ComponentDef, pkg: string): void {
   }
 }
 
-interface PartSpec { ref?: string; part: string; value?: string; package?: string; rotation?: 0 | 90 | 180 | 270 }
+interface PartSpec { ref?: string; part: string; value?: string; package?: string; rotation?: 0 | 90 | 180 | 270; x?: number; y?: number }
 
 /** Everything that can be wrong with a part, found before anything is changed. */
 function checkPart(spec: PartSpec, taken: Set<string>): ComponentDef {
   const def = resolveDef(spec.part);
   if (spec.value !== undefined && spec.value !== "" && !def.hasValue) fail(`${def.name} carries no value.`);
   if (spec.package) checkPackage(def, spec.package);
+  if ((spec.x === undefined) !== (spec.y === undefined)) fail("Give both x and y, or neither.");
+  if (spec.x !== undefined && spec.y !== undefined) checkSpot(def.symbol, spec.rotation ?? 0, false, spotOf(spec.x, spec.y), null, spec.ref ?? def.name);
   if (spec.ref) {
     const label = spec.ref.trim();
     if (!label) fail("A label cannot be empty.");
@@ -338,7 +340,10 @@ function checkPart(spec: PartSpec, taken: Set<string>): ComponentDef {
 function placePart(spec: PartSpec, def: ComponentDef): string {
   const s = store();
   const rotation = spec.rotation ?? 0;
-  const id = s.addComponent(def.id, freeSpot(def.symbol, rotation));
+  const explicit = spec.x !== undefined && spec.y !== undefined;
+  const at = explicit ? spotOf(spec.x!, spec.y!) : freeSpot(def.symbol, rotation);
+  if (explicit) checkSpot(def.symbol, rotation, false, at, null, spec.ref ?? def.name);
+  const id = s.addComponent(def.id, at);
   for (let i = 0; i < rotation / 90; i++) store().rotateSchematicComponent(id);
   if (spec.ref) store().updateLabel(id, spec.ref.trim());
   if (spec.value) store().updateComponentValue(id, spec.value);
@@ -347,6 +352,118 @@ function placePart(spec: PartSpec, def: ComponentDef): string {
 }
 
 const labelsTaken = () => new Set(store().components.map((c) => c.label.toLowerCase()));
+
+// ── The schematic's geometry ─────────────────────────
+
+const SPAN = 20000;
+
+/** A point on the grid. */
+function spotOf(x: number, y: number): Pt {
+  if (![x, y].every((v) => Number.isFinite(v) && Math.abs(v) <= SPAN)) return fail(`A position must be a number between -${SPAN} and ${SPAN}.`);
+  return { x: snapToGrid(x), y: snapToGrid(y) };
+}
+
+function boxAt(comp: Component, at: Pt): Box {
+  const b = partBox(defOf(comp).symbol, comp.schematicRotation ?? 0, comp.schematicMirrored ?? false);
+  return { minX: at.x + b.minX, minY: at.y + b.minY, maxX: at.x + b.maxX, maxY: at.y + b.maxY };
+}
+
+/** Refuses a spot where the part would sit on another part. `skip` is the part being moved. */
+function checkSpot(symbolId: string, rotation: 0 | 90 | 180 | 270, mirrored: boolean, at: Pt, skip: string | null, who: string): void {
+  const b = partBox(symbolId, rotation, mirrored);
+  const mine = { minX: at.x + b.minX, minY: at.y + b.minY, maxX: at.x + b.maxX, maxY: at.y + b.maxY };
+  for (const c of store().components) {
+    if (c.id === skip || !resolveComponentDef(c, store().componentDefs)) continue;
+    const o = boxAt(c, c.schematicPos);
+    if (mine.minX < o.maxX && mine.maxX > o.minX && mine.minY < o.maxY && mine.maxY > o.minY) {
+      fail(`${who} would overlap ${c.label} at ${at.x},${at.y}. ${c.label} occupies x ${o.minX} to ${o.maxX}, y ${o.minY} to ${o.maxY}. get_schematic shows where everything is.`);
+    }
+  }
+}
+
+/** What each pin's net is called now, ignoring the editor's own automatic names. */
+function namedNets(): Map<string, string> {
+  const s = store();
+  const out = new Map<string, string>();
+  for (const a of s.netAssignments) {
+    const n = s.nets.find((x) => x.id === a.netId);
+    if (n && !AUTO_NET.test(n.name)) out.set(pinKey(a.componentId, a.pinId), n.name);
+  }
+  return out;
+}
+
+/**
+ * Run after a schematic edit: fails if two differently named nets are now one
+ * (the caller's change is then rolled back), else says which pins lost their net.
+ */
+function checkNets(before: Map<string, string>): string[] {
+  const s = store();
+  const after = new Map<string, string>();
+  const byNet = new Map<string, Set<string>>();
+  for (const a of s.netAssignments) {
+    const key = pinKey(a.componentId, a.pinId);
+    const was = before.get(key);
+    if (was) {
+      const set = byNet.get(a.netId) ?? new Set<string>();
+      set.add(was);
+      byNet.set(a.netId, set);
+    }
+    const n = s.nets.find((x) => x.id === a.netId);
+    if (n) after.set(key, n.name);
+  }
+  for (const names of byNet.values()) {
+    if (names.size > 1) fail(`That would short differently named nets together (${[...names].sort().join(" and ")}). Nothing was changed.`);
+  }
+  const lost: string[] = [];
+  for (const [key, name] of before) if (after.get(key) !== name) lost.push(describeKey(key));
+  return lost.sort();
+}
+
+const lostNote = (lost: string[]) => (lost.length > 0 ? { lostConnection: lost, note: `These pins are no longer on the net they were on: ${list(lost)}.` } : {});
+
+/** A schematic end: a pin ("R1.2") or a point ("120,80"). */
+function parseEnd(text: string): Pt {
+  const t = text.trim();
+  const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(t);
+  if (m) return spotOf(Number(m[1]), Number(m[2]));
+  const pin = parsePin(t);
+  return pinSite(pin.comp, pin.pinId).at;
+}
+
+const ptText = (p: Pt) => `${p.x},${p.y}`;
+
+function resolveWire(id: string) {
+  return store().schematicWires.find((w) => w.id === id) ?? fail(`No schematic wire has the id "${id}". get_schematic lists them.`);
+}
+
+/** Moves parts and wires the way a drag does: wires attached to them follow. */
+function dragBy(compIds: string[], wireIds: string[], delta: Pt): void {
+  store().beginSchematicMove(compIds, wireIds, []);
+  store().moveSchematicItems(delta);
+  store().finishSchematicGesture();
+}
+
+function partOnSchematic(c: Component) {
+  const s = store();
+  const def = defOf(c);
+  const b = boxAt(c, c.schematicPos);
+  const nameOf = (id: string) => s.nets.find((n) => n.id === id)?.name;
+  return {
+    label: c.label,
+    part: def.name,
+    x: c.schematicPos.x,
+    y: c.schematicPos.y,
+    rotation: c.schematicRotation ?? 0,
+    mirrored: c.schematicMirrored ?? false,
+    bounds: { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY },
+    pins: schematicPinPoints([c], s.componentDefs).map((p) => ({
+      pin: pinText(c, p.pinId),
+      x: p.x,
+      y: p.y,
+      net: nameOf(s.netAssignments.find((a) => a.componentId === c.id && a.pinId === p.pinId)?.netId ?? ""),
+    })),
+  };
+}
 
 // ── The board's copper ───────────────────────────────
 
@@ -526,6 +643,18 @@ const READ: Record<string, (a: Args) => unknown> = {
     };
   },
 
+  // Where everything sits on the schematic.
+  get_schematic: () => {
+    const s = store();
+    return {
+      note: "Positions are schematic units; the grid step is " + GRID_SIZE + ". x grows to the right and y grows downward. A wire joins only at its two ends.",
+      grid: GRID_SIZE,
+      components: s.components.filter((c) => resolveComponentDef(c, s.componentDefs)).map(partOnSchematic),
+      wires: s.schematicWires.map((w) => ({ id: w.id, from: ptText(w.start), to: ptText(w.end) })),
+      labels: s.netLabels.map((l) => ({ id: l.id, kind: l.kind, name: l.name, at: ptText(l.pos), rotation: l.rotation })),
+    };
+  },
+
   check_design: () => {
     const s = store();
     const issues: string[] = [];
@@ -586,7 +715,7 @@ const READ: Record<string, (a: Args) => unknown> = {
 
 const WRITE: Record<string, (a: Args) => unknown> = {
   add_component: (a) => {
-    const spec: PartSpec = { ref: a.label as string | undefined, part: a.part as string, value: a.value as string | undefined, package: a.package as string | undefined, rotation: a.rotation as PartSpec["rotation"] };
+    const spec: PartSpec = { ref: a.label as string | undefined, part: a.part as string, value: a.value as string | undefined, package: a.package as string | undefined, rotation: a.rotation as PartSpec["rotation"], x: a.x as number | undefined, y: a.y as number | undefined };
     const def = checkPart(spec, labelsTaken());
     return mutate(() => {
       const id = placePart(spec, def);
@@ -771,6 +900,91 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     if (!existing) return fail(`There is no ${kind} cut at row ${a.row}, column ${a.col}. get_board_state lists the cuts.`);
     mutate(() => store().removeCut(existing));
     return { removed: { row: existing.row, col: existing.col, kind }, status: boardStatus() };
+  },
+
+  move_component: (a) => {
+    const comp = resolveComponent(a.component as string);
+    const abs = a.x !== undefined || a.y !== undefined;
+    const rel = a.dx !== undefined || a.dy !== undefined;
+    if (abs === rel) return fail("Give where the part goes: x and y, or dx and dy to move it by.");
+    if (abs && (a.x === undefined || a.y === undefined)) return fail("Give both x and y.");
+    const cur = comp.schematicPos;
+    const to = abs ? spotOf(a.x as number, a.y as number) : spotOf(cur.x + snapToGrid((a.dx as number | undefined) ?? 0), cur.y + snapToGrid((a.dy as number | undefined) ?? 0));
+    if (to.x === cur.x && to.y === cur.y) return { label: comp.label, x: cur.x, y: cur.y, note: "It is already there." };
+    checkSpot(defOf(comp).symbol, comp.schematicRotation ?? 0, comp.schematicMirrored ?? false, to, comp.id, comp.label);
+    const before = namedNets();
+    return mutate(() => {
+      dragBy([comp.id], [], { x: to.x - cur.x, y: to.y - cur.y });
+      const lost = checkNets(before);
+      return { ...partOnSchematic(store().components.find((c) => c.id === comp.id)!), ...lostNote(lost) };
+    });
+  },
+
+  move_wire: (a) => {
+    const w = resolveWire(a.wire as string);
+    const d = { x: snapToGrid((a.dx as number | undefined) ?? 0), y: snapToGrid((a.dy as number | undefined) ?? 0) };
+    if (d.x === 0 && d.y === 0) return fail("Give dx or dy: how far to move the wire.");
+    const lock = axisLockFor(store().schematicWires, new Set([w.id]), false);
+    if (lock === "h" && d.x !== 0) return fail("A horizontal wire can only move up or down (dy). To lengthen it, remove it and add another.");
+    if (lock === "v" && d.y !== 0) return fail("A vertical wire can only move left or right (dx). To lengthen it, remove it and add another.");
+    const before = namedNets();
+    return mutate(() => {
+      dragBy([], [w.id], d);
+      const lost = checkNets(before);
+      return { moved: a.wire, wires: store().schematicWires.map((x) => ({ id: x.id, from: ptText(x.start), to: ptText(x.end) })), ...lostNote(lost) };
+    });
+  },
+
+  add_schematic_wire: (a) => {
+    const from = parseEnd(a.from as string);
+    const to = parseEnd(a.to as string);
+    if (from.x === to.x && from.y === to.y) return fail("A wire needs two different ends.");
+    const before = namedNets();
+    return mutate(() => {
+      const ids = store().addSchematicWire(from, to);
+      const lost = checkNets(before);
+      const now = store().schematicWires;
+      return { wires: ids.map((id) => now.find((w) => w.id === id)).filter((w) => w).map((w) => ({ id: w!.id, from: ptText(w!.start), to: ptText(w!.end) })), ...lostNote(lost) };
+    });
+  },
+
+  remove_schematic_wire: (a) => {
+    const w = resolveWire(a.wire as string);
+    const before = namedNets();
+    return mutate(() => {
+      store().removeSchematicWire(w.id);
+      return { removed: a.wire, ...lostNote(checkNets(before)) };
+    });
+  },
+
+  // Takes a pin off its net: removes the net labels and wires that end at the pin.
+  disconnect: (a) => {
+    const pins = (a.pins as string[]).map(parsePin);
+    const s = store();
+    const sites = pins.map((p) => ({ p, at: pinSite(p.comp, p.pinId).at }));
+    for (const { p, at } of sites) {
+      const hasLabel = s.netLabels.some((l) => l.pos.x === at.x && l.pos.y === at.y);
+      const hasWire = s.schematicWires.some((w) => (w.start.x === at.x && w.start.y === at.y) || (w.end.x === at.x && w.end.y === at.y));
+      if (!hasLabel && !hasWire) return fail(`${pinText(p.comp, p.pinId)} has no wire or label at its end, so there is nothing to remove${netOfPin(p.comp.id, p.pinId) ? " here; it may be joined by a wire that runs past it. get_schematic shows the wires" : ""}.`);
+    }
+    const before = namedNets();
+    return mutate(() => {
+      const gone = { labels: 0, wires: 0 };
+      for (const { at } of sites) {
+        const now = store();
+        const labels = now.netLabels.filter((l) => l.pos.x === at.x && l.pos.y === at.y).map((l) => l.id);
+        if (labels.length > 0) { now.removeNetLabels(labels); gone.labels += labels.length; }
+        const wires = store().schematicWires.filter((w) => (w.start.x === at.x && w.start.y === at.y) || (w.end.x === at.x && w.end.y === at.y)).map((w) => w.id);
+        for (const id of wires) { store().removeSchematicWire(id); gone.wires++; }
+      }
+      const lost = checkNets(before);
+      const still = sites.filter(({ p }) => netOfPin(p.comp.id, p.pinId) && pinsOfNet(netOfPin(p.comp.id, p.pinId)!.id).size > 1).map(({ p }) => pinText(p.comp, p.pinId));
+      return {
+        removed: gone,
+        ...lostNote(lost),
+        ...(still.length > 0 ? { stillConnected: still, warning: `${list(still)} still share a net with other pins, through wires that do not end at the pin. Use get_schematic to find them.` } : {}),
+      };
+    });
   },
 
   add_circuit: (a) => {

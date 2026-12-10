@@ -36,6 +36,8 @@ const partProps = {
   value: { type: "string", description: 'The value shown beside the part, for example "10K", "100nF", "S8550" or a LED colour. Only for parts that carry a value.' },
   package: { type: "string", description: "What the part is drawn as on the board, for example \"to92-ebc\". The ids a part offers are listed by list_components, and the error names them when one does not fit." },
   rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Clockwise turn of the schematic symbol." },
+  x: { type: "number", description: "Schematic x of the part's origin, snapped to the grid. Give with y to place it exactly; omit both for a free spot. get_schematic shows the grid and what is where." },
+  y: { type: "number", description: "Schematic y (grows downward). See x." },
 };
 
 /**
@@ -46,6 +48,7 @@ const partProps = {
 export const BATCHABLE = [
   "add_component", "set_value", "set_package", "connect", "add_circuit", "remove_component", "rename_net",
   "place_on_board", "add_board_wire", "remove_board_wire", "add_cut", "remove_cut",
+  "move_component", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
 ] as const;
 
 export const MAX_BATCH_STEPS = 50;
@@ -86,6 +89,13 @@ export const TOOL_DEFS: ToolDef[] = [
       properties: { includeEmpty: { type: "boolean", description: "Also list strips with no pin or wire on them (default false; the list is capped at 150)." } },
       additionalProperties: false,
     },
+  },
+  {
+    name: "get_schematic",
+    description:
+      "Where everything sits on the schematic, in schematic units (x to the right, y downward, on a grid): each part's position, rotation, mirror, bounding box and every pin's position and net; every wire with its id and two ends (each wire is one horizontal or vertical run and joins only at its ends); and every net label (ground, power and plain labels) with its position. Read it before moving things.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "check_design",
@@ -135,6 +145,81 @@ export const TOOL_DEFS: ToolDef[] = [
         baseRevision,
       },
       required: ["part"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "move_component",
+    description:
+      "Move a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy). Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: 'The part, for example "R1".' },
+        x: { type: "number", description: "New x of the part's origin (with y)." },
+        y: { type: "number", description: "New y of the part's origin (with x)." },
+        dx: { type: "number", description: "Move right by this much (negative: left)." },
+        dy: { type: "number", description: "Move down by this much (negative: up)." },
+        baseRevision,
+      },
+      required: ["component"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "move_wire",
+    description:
+      "Slide a schematic wire sideways: a horizontal wire moves up or down (dy), a vertical one left or right (dx). Wires joined to its ends stretch or gain a corner so nothing slants, as in a drag. Refused if it would join two differently named nets. To change a wire's length or direction, remove it and add another. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        wire: { type: "string", description: "The wire's id, from get_schematic." },
+        dx: { type: "number", description: "Move right by this much (negative: left)." },
+        dy: { type: "number", description: "Move down by this much (negative: up)." },
+        baseRevision,
+      },
+      required: ["wire"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_schematic_wire",
+    description:
+      "Draw a wire on the schematic between two ends. An end is a pin (\"R1.2\") or a point (\"120,80\", snapped to the grid). If the ends are not in line, it draws an L (two wires). Wires join what they end on: pins, other wires' ends and net labels. Refused if it would join two differently named nets. For plain pin-to-pin connections prefer `connect`; use this when the drawing matters. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: 'A pin ("R1.2") or a point ("120,80").' },
+        to: { type: "string", description: 'A pin ("Q1.B") or a point ("120,160").' },
+        baseRevision,
+      },
+      required: ["from", "to"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "remove_schematic_wire",
+    description: "Delete one schematic wire by the id get_schematic lists. Pins that were joined only through it lose their net; the result lists them. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: { wire: { type: "string", description: "The wire's id, from get_schematic." }, baseRevision },
+      required: ["wire"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "disconnect",
+    description:
+      "Take pins off their nets: removes the net labels and the wires that end at each pin. A wire that carries on elsewhere is only cut at that pin; the rest stays. The result lists pins that lost their net and any that still share a net through another route. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: { pins: { type: "array", items: pinRef, minItems: 1 }, baseRevision },
+      required: ["pins"],
       additionalProperties: false,
     },
   },

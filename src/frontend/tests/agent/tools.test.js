@@ -473,6 +473,93 @@ fresh();
 }
 
 console.log("\nauto-layout, which only the open editor page can run");
+console.log("\nschematic positions, wires and disconnecting");
+fresh();
+{
+  const a = run("add_component", { part: "Resistor", label: "R1", x: 100, y: 100 });
+  ok(a.ok && run("get_schematic", {}).data.components[0].x === 100, "add_component places a part at an exact spot");
+  ok(!run("add_component", { part: "Resistor", x: 100 }).ok, "x without y is refused");
+  const clash = run("add_component", { part: "Resistor", label: "R9", x: 100, y: 100 });
+  ok(!clash.ok && /overlap R1/.test(clash.error), "a spot on top of another part is refused");
+  ok(run("add_component", { part: "Resistor", label: "R2", x: 300, y: 100 }).ok, "a free spot is accepted");
+  const sch = run("get_schematic", {}).data;
+  const r1 = sch.components.find((c) => c.label === "R1");
+  ok(sch.grid > 0 && r1.pins.length === 2 && r1.pins.every((p) => typeof p.x === "number") && r1.bounds.maxX > r1.bounds.minX, "get_schematic gives grid, pins with positions and bounds");
+  const p1 = r1.pins[0], p2 = sch.components.find((c) => c.label === "R2").pins[0];
+  const w = run("add_schematic_wire", { from: "R1.2", to: "R2.1" });
+  ok(w.ok && w.data.wires.length >= 1, "a wire is drawn between two pins");
+  const net = run("get_netlist", {}).data.nets.find((n) => n.pins.includes("R1.2"));
+  ok(net && net.pins.includes("R2.1"), "the wire puts the pins on one net");
+  ok(run("get_schematic", {}).data.wires.length === w.data.wires.length, "get_schematic lists the wire");
+  ok(!run("add_schematic_wire", { from: "R1.2", to: "R1.2" }).ok, "a wire needs two different ends");
+  ok(!run("add_schematic_wire", { from: "R1.1", to: "nonsense" }).ok, "a bad end is refused");
+
+  const m = run("move_component", { component: "R2", x: 300, y: 200 });
+  ok(m.ok && m.data.y === 200, "move_component moves to an exact spot");
+  ok(run("get_netlist", {}).data.nets.find((n) => n.pins.includes("R1.2")).pins.includes("R2.1"), "the wire followed, so the net held");
+  ok(!run("move_component", { component: "R2", dx: -200, dy: -100 }).ok, "moving onto R1 is refused");
+  const rel = run("move_component", { component: "R2", dx: 40, dy: 0 });
+  ok(rel.ok && rel.data.x === 340, "move_component moves by an amount");
+  ok(!run("move_component", { component: "R2" }).ok && !run("move_component", { component: "R2", x: 5 }).ok, "it needs a target");
+  ok(run("move_component", { component: "R2", x: 340, y: 200 }).data.note, "moving to where it is says so");
+
+  const wid = run("get_schematic", {}).data.wires[0].id;
+  const wr = store().schematicWires.find((x) => x.id === wid);
+  const horizontal = Math.round(wr.start.y) === Math.round(wr.end.y);
+  const bad = run("move_wire", horizontal ? { wire: wid, dx: 20 } : { wire: wid, dy: 20 });
+  ok(!bad.ok && /can only move/.test(bad.error), "a wire cannot move along its own axis");
+  ok(!run("move_wire", { wire: "nope", dy: 20 }).ok && !run("move_wire", { wire: wid }).ok, "an unknown wire or no distance is refused");
+  const mv = run("move_wire", horizontal ? { wire: wid, dy: 20 } : { wire: wid, dx: 20 });
+  ok(mv.ok, "a wire slides sideways");
+  ok(run("get_netlist", {}).data.nets.find((n) => n.pins.includes("R1.2")).pins.includes("R2.1"), "its ends stay joined to the pins");
+
+  const d = run("disconnect", { pins: ["R2.1"] });
+  ok(d.ok && d.data.removed.wires > 0, "disconnect removes the wire at the pin");
+  const after = run("get_netlist", {}).data;
+  ok(!(after.nets.find((n) => n.pins.includes("R1.2")) ?? { pins: [] }).pins.includes("R2.1"), "the pins are on different nets afterwards");
+  ok(!run("disconnect", { pins: ["R1.1"] }).ok, "a pin with nothing at its end cannot be disconnected");
+
+  // connect puts labels on pins; disconnect removes them
+  run("connect", { pins: ["R1.1", "R2.2"], net: "SIG" });
+  const dc = run("disconnect", { pins: ["R2.2"] });
+  ok(dc.ok && dc.data.removed.labels > 0, "disconnect removes a net label at the pin");
+  ok(!(run("get_netlist", {}).data.nets.find((n) => n.name === "SIG") ?? { pins: [] }).pins.includes("R2.2"), "the pin has left the net");
+
+  const rw = run("remove_schematic_wire", { wire: "nope" });
+  ok(!rw.ok, "removing an unknown wire is refused");
+}
+
+console.log("\nschematic edits cannot short named nets");
+fresh();
+{
+  run("add_circuit", {
+    parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }],
+    connections: [{ net: "A", pins: ["R1.1"] }, { net: "B", pins: ["R2.1"] }],
+  });
+  const before = signature();
+  const w = run("add_schematic_wire", { from: "R1.1", to: "R2.1" });
+  ok(!w.ok && /short/.test(w.error), "a wire between two named nets is refused");
+  ok(signature() === before, "and the design is exactly as it was");
+  ok(run("get_schematic", {}).ok, "reading still works");
+}
+
+console.log("\nschematic changes bundle");
+fresh();
+{
+  const r = run("propose_changes", {
+    title: "Two parts and a wire",
+    changes: [
+      { tool: "add_component", args: { part: "Resistor", label: "R1", x: 100, y: 100 } },
+      { tool: "add_component", args: { part: "Resistor", label: "R2", x: 300, y: 100 } },
+      { tool: "add_schematic_wire", args: { from: "R1.2", to: "R2.1" } },
+      { tool: "move_component", args: { component: "R2", dx: 0, dy: 100 } },
+    ],
+  });
+  ok(r.ok && store().components.length === 2, "a bundle may place, wire and move");
+  const bad = run("propose_changes", { title: "x", changes: [{ tool: "add_component", args: { part: "Resistor", label: "R7", x: 500, y: 500 } }, { tool: "move_component", args: { component: "R7", x: 100, y: 100 } }] });
+  ok(!bad.ok && store().components.length === 2, "a failing step undoes the ones before it");
+}
+
 async function autoLayoutTests() {
   fresh();
   run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "N", pins: ["R1.2", "R2.1"] }] });
