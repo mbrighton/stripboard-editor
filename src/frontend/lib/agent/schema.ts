@@ -151,12 +151,13 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "move_component",
     description:
-      "Move a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy). Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
+      "Move and/or turn a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy), and/or to a rotation. Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
     readOnly: false,
     inputSchema: {
       type: "object",
       properties: {
         component: { type: "string", description: 'The part, for example "R1".' },
+        rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Turn the symbol to this clockwise angle (absolute, not a step). Wires on its pins follow. Can be given alone." },
         x: { type: "number", description: "New x of the part's origin (with y)." },
         y: { type: "number", description: "New y of the part's origin (with x)." },
         dx: { type: "number", description: "Move right by this much (negative: left)." },
@@ -442,7 +443,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "place_on_board",
     description:
-      "Put a part on the stripboard with its first pin at a hole (row and column count from 0, from the top left). Refuses a spot that is off the board or overlaps another part. Parts already on the board are moved. Cuts are not planned here.",
+      "Put a part on the stripboard with its first pin at a hole (row and column count from 0, from the top left). Refuses a spot that is off the board or overlaps another part. Parts already on the board are moved as a whole. The result lists every pin's hole. Cuts are not planned here.",
     readOnly: false,
     inputSchema: {
       type: "object",
@@ -450,6 +451,12 @@ export const TOOL_DEFS: ToolDef[] = [
         component: { type: "string", description: 'The part\'s label, for example "U1".' },
         row: { type: "integer", minimum: 0 },
         col: { type: "integer", minimum: 0 },
+        rotation: {
+          type: "integer",
+          enum: [0, 90, 180, 270],
+          description:
+            "Clockwise turn on the board, absolute. For a part with a fixed body (an IC, a transistor) the top-left corner of the turned part sits at the hole; the result lists where every pin landed. For a resistor, diode or other two-legged part pin 1 stays at the hole and the turn sets the side pin 2 lies on: 0 puts it as the part's default (usually below), 90 to the left, 180 above, 270 to the right. Omit to keep the part's current direction (a part already placed moves whole).",
+        },
         baseRevision,
       },
       required: ["component", "row", "col"],

@@ -560,6 +560,42 @@ fresh();
   ok(!bad.ok && store().components.length === 2, "a failing step undoes the ones before it");
 }
 
+console.log("\nrotation");
+fresh();
+{
+  const made = run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "U1", part: "def-555" }, { ref: "R2", part: "Resistor", rotation: 90, x: 800, y: 600 }] });
+  ok(made.ok, "add_circuit places a turned part at a spot" + (made.ok ? "" : ": " + made.error));
+  ok(run("get_schematic", {}).data.components.find((c) => c.label === "R2").rotation === 90, "a part is placed on the schematic turned");
+  const t = run("move_component", { component: "R2", rotation: 270 });
+  ok(t.ok && t.data.rotation === 270 && t.data.x === 800, "move_component turns a part in place");
+  ok(run("move_component", { component: "R2", rotation: 270 }).data.note, "turning to the angle it has says so");
+  ok(!run("move_component", { component: "R2", rotation: 45 }).ok, "an angle that is not a quarter turn is refused");
+  const both = run("move_component", { component: "R2", x: 900, y: 700, rotation: 0 });
+  ok(both.ok && both.data.rotation === 0 && both.data.x === 900, "it can move and turn at once");
+  ok(!run("move_component", { component: "R2" }).ok, "it still needs something to do");
+
+  // board: a two-legged part's turn sets where pin 2 lies
+  const at = (rot) => run("place_on_board", { component: "R1", row: 10, col: 10, rotation: rot });
+  const p0 = at(0), p90 = at(90), p180 = at(180), p270 = at(270);
+  const dir = (r) => { const [a, b] = [r.data.pins["R1.1"], r.data.pins["R1.2"]].map((h) => h.split(",").map(Number)); return [b[0] - a[0], b[1] - a[1]].join(","); };
+  ok([p0, p90, p180, p270].every((r) => r.ok && r.data.pins["R1.1"] === "10,10"), "pin 1 stays at the hole for every turn");
+  const dirs = new Set([p0, p90, p180, p270].map(dir));
+  ok(dirs.size === 4, "the four turns put pin 2 on four different sides: " + [...dirs].join(" | "));
+  const moved = run("place_on_board", { component: "R1", row: 14, col: 14 });
+  ok(moved.ok && dir(moved) === dir(p270), "moving without a turn keeps the part's direction");
+
+  // fixed body
+  const u = run("place_on_board", { component: "U1", row: 2, col: 5, rotation: 90 });
+  ok(run("place_on_board", { component: "R1", row: 14, col: 14 }).ok, "drilled-out holes under an IC are not mistaken for another part");
+  ok(u.ok && u.data.rotation === 90 && Object.values(u.data.pins).every((h) => Number(h.split(",")[0]) >= 2 && Number(h.split(",")[1]) >= 5), "an IC is placed turned, its top-left corner at the hole" + (u.ok ? "" : ": " + u.error));
+  const u0 = run("place_on_board", { component: "U1", row: 2, col: 5, rotation: 0 });
+  ok(u0.ok && u0.data.rotation === 0, "and turned back" + (u0.ok ? "" : ": " + u0.error));
+  const offs = [90, 180, 270].map((r) => run("place_on_board", { component: "U1", row: 19, col: 19, rotation: r }));
+  const off = offs.find((o) => !o.ok) || { ok: true };
+  ok(!off.ok && /does not fit/.test(off.error), (off.error || "all three fit: " + JSON.stringify(offs.map((o) => o.data.pins))) + " a turn that runs off the board is refused");
+  ok(!run("place_on_board", { component: "U1", row: 2, col: 5, rotation: 45 }).ok, "a bad angle is refused");
+}
+
 async function autoLayoutTests() {
   fresh();
   run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "N", pins: ["R1.2", "R2.1"] }] });

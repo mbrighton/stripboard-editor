@@ -818,22 +818,46 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     if (comp.offBoard) return fail(`${comp.label} is wired off the board, not placed on it.`);
     const def = defOf(comp);
     const pos = { row: a.row as number, col: a.col as number };
-    const trial: Component = {
-      ...comp, boardPos: pos,
-      flexibleEndPos: def.flexible && def.pins.length >= 2 ? { row: pos.row + def.pins[1].offsetRow, col: pos.col + def.pins[1].offsetCol } : undefined,
-    };
+    const turn = a.rotation as Component["rotation"] | undefined;
+    // A part with two movable legs has no turn of its own: its second leg's place is its direction.
+    // Pin 1 stays at the hole; a turn sets where pin 2 lies, from the part's default span.
+    // Without a turn, a part already on the board keeps its shape and moves as a whole.
+    let end: { row: number; col: number } | undefined;
+    if (def.flexible && def.pins.length >= 2) {
+      const base = comp.boardPos && comp.flexibleEndPos && turn === undefined
+        ? { row: comp.flexibleEndPos.row - comp.boardPos.row, col: comp.flexibleEndPos.col - comp.boardPos.col }
+        : { row: def.pins[1].offsetRow, col: def.pins[1].offsetCol };
+      let off = base;
+      for (let i = 0; i < (turn ?? 0) / 90; i++) off = { row: off.col, col: -off.row };
+      end = { row: pos.row + off.row, col: pos.col + off.col };
+    }
+    const trial: Component = { ...comp, boardPos: pos, flexibleEndPos: end, rotation: def.flexible ? comp.rotation : (turn ?? comp.rotation) };
+    // The board's drilled-out holes belong to no part (the ones under a placed IC are its own body's), so leave them out.
+    const bare = { ...s.board, cuts: [] };
     const footprint = (c: Component[]) =>
-      collectOccupiedHoles(s.board, c, s.componentDefs, collectBoardPins(s.board, c, s.componentDefs, s.netAssignments));
+      collectOccupiedHoles(bare, c, s.componentDefs, collectBoardPins(bare, c, s.componentDefs, s.netAssignments));
     const pinsAt = getComponentPinPositions(trial, def);
     const off = pinsAt.find((p) => p.row < 0 || p.col < 0 || p.row >= s.board.rows || p.col >= s.board.cols);
-    if (off) return fail(`${comp.label} does not fit there: a pin would land at row ${off.row}, column ${off.col}, off the ${s.board.rows}x${s.board.cols} board.`);
+    if (off) return fail(`${comp.label} does not fit there${turn !== undefined ? ` turned ${turn} degrees` : ""}: a pin would land at row ${off.row}, column ${off.col}, off the ${s.board.rows}x${s.board.cols} board.`);
     const mineHoles = new Set([...footprint([trial]), ...pinsAt.map((p) => holeKey(p.row, p.col))]);
     const others = s.components.filter((c) => c.id !== comp.id);
     const hit = others.find((c) => c.boardPos && !c.boardExcluded && [...footprint([c])].some((h) => mineHoles.has(h)));
     if (hit) return fail(`${comp.label} would overlap ${hit.label} there. See get_board_state for what sits where.`);
-    mutate(() => store().placeOnBoard(comp.id, pos));
+    mutate(() => {
+      store().placeOnBoard(comp.id, pos);
+      if (end) store().setFlexibleEndPos(comp.id, end);
+      else if (turn !== undefined) {
+        const steps = ((turn - (store().components.find((c) => c.id === comp.id)!.rotation)) / 90 + 4) % 4;
+        for (let i = 0; i < steps; i++) store().rotateComponent(comp.id);
+        if (store().components.find((c) => c.id === comp.id)!.rotation !== turn) return fail(`${comp.label} cannot turn to ${turn} degrees there: its body would leave the board.`);
+      }
+    });
     const now = store().components.find((c) => c.id === comp.id)!;
-    return { label: now.label, row: now.boardPos!.row, col: now.boardPos!.col };
+    return {
+      label: now.label, row: now.boardPos!.row, col: now.boardPos!.col, rotation: now.rotation,
+      ...(now.flexibleEndPos ? { pin2: holeText(now.flexibleEndPos) } : {}),
+      pins: Object.fromEntries(getComponentPinPositions(now, def).map((p) => [pinText(now, p.pinId), holeText(p)])),
+    };
   },
 
   undo: () => {
@@ -906,15 +930,20 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     const comp = resolveComponent(a.component as string);
     const abs = a.x !== undefined || a.y !== undefined;
     const rel = a.dx !== undefined || a.dy !== undefined;
-    if (abs === rel) return fail("Give where the part goes: x and y, or dx and dy to move it by.");
+    const turn = a.rotation as Component["rotation"] | undefined;
+    if (abs && rel) return fail("Give x and y, or dx and dy, not both.");
+    if (!abs && !rel && turn === undefined) return fail("Give where the part goes (x and y, or dx and dy), a rotation, or both.");
     if (abs && (a.x === undefined || a.y === undefined)) return fail("Give both x and y.");
     const cur = comp.schematicPos;
     const to = abs ? spotOf(a.x as number, a.y as number) : spotOf(cur.x + snapToGrid((a.dx as number | undefined) ?? 0), cur.y + snapToGrid((a.dy as number | undefined) ?? 0));
-    if (to.x === cur.x && to.y === cur.y) return { label: comp.label, x: cur.x, y: cur.y, note: "It is already there." };
-    checkSpot(defOf(comp).symbol, comp.schematicRotation ?? 0, comp.schematicMirrored ?? false, to, comp.id, comp.label);
+    const now = comp.schematicRotation ?? 0;
+    const steps = turn === undefined ? 0 : ((turn - now) / 90 + 4) % 4;
+    if (to.x === cur.x && to.y === cur.y && steps === 0) return { label: comp.label, x: cur.x, y: cur.y, rotation: now, note: "It is already there." };
+    checkSpot(defOf(comp).symbol, turn ?? now, comp.schematicMirrored ?? false, to, comp.id, comp.label);
     const before = namedNets();
     return mutate(() => {
-      dragBy([comp.id], [], { x: to.x - cur.x, y: to.y - cur.y });
+      for (let i = 0; i < steps; i++) store().rotateSchematicComponent(comp.id);
+      if (to.x !== cur.x || to.y !== cur.y) dragBy([comp.id], [], { x: to.x - cur.x, y: to.y - cur.y });
       const lost = checkNets(before);
       return { ...partOnSchematic(store().components.find((c) => c.id === comp.id)!), ...lostNote(lost) };
     });
