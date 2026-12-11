@@ -181,6 +181,29 @@ async function main() {
   const [known, fresh2] = agent().pending;
   ok(known && !known.caution && fresh2 && fresh2.caution, "a link already in the notes is not flagged; a new one is");
   agent().rejectAll();
+
+  console.log("\na notes card is only good for the notes it was judged against");
+  fresh();
+  useProjectStore.getState().setProjectNotes("Start.");
+  const c1 = agent().run("write_notes", { text: "One." }, () => {});
+  const c2 = agent().run("write_notes", { text: "Two: https://x.example/" }, () => {});
+  const [p1, p2] = agent().pending;
+  await agent().approve(p1.id);
+  ok((await c1).ok && project().notes === "Start.\n\nOne.", "the first card applies");
+  await agent().approve(p2.id);
+  const r2 = await c2;
+  ok(!r2.ok && /changed while this change waited/.test(r2.error) && project().notes === "Start.\n\nOne.", "the second was judged on the old notes, so it is refused and nothing is written");
+  const c3 = agent().run("write_notes", { text: "Three." }, () => {});
+  useProjectStore.getState().setProjectNotes("The user typed over it.");
+  await agent().approve(agent().pending[0].id);
+  ok(!(await c3).ok && project().notes === "The user typed over it.", "so is a card when the user edits the notes while it waits");
+  const c4 = agent().run("write_notes", { text: "Four." }, () => {});
+  await agent().approve(agent().pending[0].id);
+  ok((await c4).ok, "and a fresh one on the current notes goes through");
+  const c5 = agent().run("add_component", { part: "Resistor" }, () => {});
+  useProjectStore.getState().setProjectNotes("Edited again.");
+  await agent().approve(agent().pending[0].id);
+  ok((await c5).ok, "other changes do not care about the notes");
   console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
   process.exit(failed === 0 ? 0 : 1);
 }

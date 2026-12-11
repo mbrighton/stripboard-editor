@@ -72,7 +72,11 @@ let bridge: Bridge | null = null;
 let nextId = 1;
 let nextPending = 1;
 /** Where each held call's answer goes. Functions do not belong in the store's state. */
-const waiting = new Map<number, { name: string; args: Record<string, unknown>; resolve: (r: CallResult) => void }>();
+// `notes` is the notes as the card was judged against. A card about the notes is only
+// good for those exact notes, so Apply is refused if they have changed since.
+const waiting = new Map<number, { name: string; args: Record<string, unknown>; resolve: (r: CallResult) => void; notes?: string }>();
+const NOTES_TOOLS = new Set(["write_notes", "edit_notes"]);
+const NOTES_MOVED = "The notes changed while this change waited for the user, so it was not applied: what the user saw no longer matches. Read the notes again with get_notes and propose the change again if it still makes sense.";
 
 /** A short line for the feed: the arguments, without the revision plumbing. */
 export function describeCall(name: string, args: Record<string, unknown>): string {
@@ -166,6 +170,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (!held) return;
     waiting.delete(id);
     set((s) => ({ pending: s.pending.filter((p) => p.id !== id) }));
+    if (held.notes !== undefined && (useProjectStore.getState().notes ?? "") !== held.notes) {
+      const result = { ok: false as const, revision: getRevision(), error: NOTES_MOVED };
+      record(held.name, held.args, result);
+      held.resolve(result);
+      return;
+    }
     // the design may have moved on while the user looked: the call's own revision check decides
     held.resolve(await execute(held.name, held.args));
   },
@@ -195,10 +205,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const bad = preflight(name, args);
     if (bad) return execute(name, args);
     const id = nextPending++;
-    const change = describeChange(name, args, { notes: useProjectStore.getState().notes ?? "" });
+    const notes = useProjectStore.getState().notes ?? "";
+    const change = describeChange(name, args, { notes });
     set((st) => ({ pending: [...st.pending, { id, at: Date.now(), tool: name, lines: change.lines, caution: change.caution, reason: reasonOf(args) }] }));
     hold?.();
-    return new Promise<CallResult>((resolve) => waiting.set(id, { name, args, resolve }));
+    return new Promise<CallResult>((resolve) => waiting.set(id, { name, args, resolve, ...(NOTES_TOOLS.has(name) ? { notes } : {}) }));
   },
 
 
