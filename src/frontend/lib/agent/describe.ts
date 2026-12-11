@@ -39,6 +39,17 @@ export function describeChange(name: string, a: Args): ChangeText {
       return one(`Delete schematic wire ${str(a.wire)}`);
     case "disconnect":
       return one(`Disconnect ${list(a.pins)} from their nets`);
+    case "write_notes": {
+      const t = str(a.text).replace(/\s+/g, " ").trim();
+      const shown = t.length > 240 ? `${t.slice(0, 239)}…` : t;
+      return a.mode === "replace"
+        ? { lines: [`Replace ALL of the project notes with: "${shown}"`], caution: true }
+        : one(`Add to the project notes: "${shown}"`);
+    }
+    case "edit_notes": {
+      const cut = (v: unknown) => { const t = str(v).replace(/\s+/g, " ").trim(); return t.length > 120 ? `${t.slice(0, 119)}…` : t; };
+      return a.replacement === "" ? one(`In the project notes, delete "${cut(a.find)}"`) : one(`In the project notes, change "${cut(a.find)}" to "${cut(a.replacement)}"`);
+    }
     case "set_value":
       return one(`Set ${str(a.component)} to ${str(a.value)}`);
     case "set_package":

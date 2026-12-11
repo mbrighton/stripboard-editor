@@ -386,7 +386,7 @@ fresh();
   const writes = TOOL_DEFS.filter((d) => !d.readOnly).map((d) => d.name);
   const left = writes.filter((n) => !BATCHABLE.includes(n)).sort();
   ok(BATCHABLE.every((n) => writes.includes(n)), "every bundled tool is a real write tool");
-  ok(left.join() === "propose_changes,run_auto_layout,undo", "only undo, auto-layout and the bundle itself are left out");
+  ok(left.join() === "edit_notes,propose_changes,run_auto_layout,undo,write_notes", "only undo, notes, auto-layout and the bundle itself are left out");
 
   const depth0 = store()._history.length;
   const ok1 = run("propose_changes", {
@@ -646,6 +646,40 @@ fresh();
   ok(!run("orient_label", { label: "nope", rotation: 90 }).ok && !run("orient_label", { label: l0.id }).ok && !run("orient_label", { label: l0.id, rotation: 45 }).ok, "an unknown label, no change or an odd angle is refused");
   const st = signature();
   ok(run("undo", {}).ok && signature() !== st, "one undo takes it back");
+}
+
+console.log("\nproject notes");
+fresh();
+{
+  ok(run("get_notes", {}).data.notes === "" && run("get_notes", {}).data.room === 10000, "notes start empty with the whole box free");
+  const w = run("write_notes", { text: "Use the 5V rail." });
+  ok(w.ok && store().notes === "Use the 5V rail.", "write_notes writes");
+  ok(run("write_notes", { text: "Second line." }).ok && store().notes === "Use the 5V rail.\n\nSecond line.", "it appends after a blank line by default");
+  const e = run("edit_notes", { find: "5V", replacement: "3V3" });
+  ok(e.ok && store().notes.startsWith("Use the 3V3 rail."), "edit_notes changes one passage");
+  ok(/not in the notes/.test(run("edit_notes", { find: "nothing like this", replacement: "x" }).error), "text that is not there is refused");
+  run("write_notes", { text: "Use the 3V3 rail twice." });
+  ok(/more than once/.test(run("edit_notes", { find: "3V3", replacement: "5V" }).error), "text that appears twice is refused");
+  ok(run("edit_notes", { find: "Second line.\n\n", replacement: "" }).ok && !store().notes.includes("Second line."), "an empty replacement deletes");
+  ok(!run("write_notes", { text: "" }).ok, "empty text is refused");
+  ok(!run("write_notes", { text: "x".repeat(10001) }).ok && /10000/.test(run("write_notes", { text: "x".repeat(10001) }).error), "text past the box's limit is refused");
+  const before = store().notes;
+  const seen = getRevision();
+  const mid = run("write_notes", { text: "Pinout checked.", baseRevision: seen });
+  ok(mid.ok, "a write with the current revision goes through");
+  ok(run("undo", {}).ok && store().notes === before, "undo takes back the notes change, and only that");
+  ok(!run("write_notes", { text: "stale", baseRevision: seen }).ok, "a stale revision is refused");
+  const replaced = run("write_notes", { text: "Fresh start.", mode: "replace" });
+  ok(replaced.ok && store().notes === "Fresh start.", "replace overwrites");
+  store().setProjectNotes("The user typed this.");
+  ok(!run("undo", {}).ok && store().notes === "The user typed this.", "undo refuses once the user has edited the notes");
+  const depth = store()._history.length;
+  run("write_notes", { text: "More." });
+  ok(store()._history.length === depth, "a notes change does not enter the drawing's undo history");
+  ok(!run("propose_changes", { title: "x", changes: [{ tool: "write_notes", args: { text: "no" } }] }).ok, "notes cannot sit in a bundle");
+  setWritesAllowed(false);
+  ok(!run("write_notes", { text: "blocked" }).ok && run("get_notes", {}).ok, "read-only mode blocks writing but not reading");
+  setWritesAllowed(true);
 }
 
 async function autoLayoutTests() {

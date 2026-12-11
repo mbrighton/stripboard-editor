@@ -54,7 +54,7 @@ useProjectStore.subscribe((s, p) => {
   if (
     s.components !== p.components || s.schematicWires !== p.schematicWires || s.netLabels !== p.netLabels ||
     s.netAssignments !== p.netAssignments || s.board !== p.board || s.componentDefs !== p.componentDefs ||
-    s.name !== p.name
+    s.name !== p.name || s.notes !== p.notes
   ) revision++;
 });
 export const getRevision = () => revision;
@@ -66,7 +66,11 @@ export const setWritesAllowed = (allowed: boolean) => { writesAllowed = allowed;
 
 // The state right after the last change made through the tools, so `undo`
 // can tell whether anyone else has touched the design since.
-let lastWrite: { revision: number; history: number } | null = null;
+let lastWrite: { revision: number; history: number; notes?: { before: string } } | null = null;
+// Notes are outside the editor's undo history (undoing a drawing edit must not
+// rewind the user's typing), so a notes change carries its own undo.
+let noteUndo: { before: string } | null = null;
+const MAX_NOTES = 10000; // the notes box's own limit
 
 /** Whether `undo` would take back the tools' last change (nothing else has touched the design since). */
 export const canUndoAgentChange = () =>
@@ -655,6 +659,11 @@ const READ: Record<string, (a: Args) => unknown> = {
     };
   },
 
+  get_notes: () => {
+    const text = store().notes ?? "";
+    return { notes: text, length: text.length, room: Math.max(0, MAX_NOTES - text.length), limit: MAX_NOTES };
+  },
+
   check_design: () => {
     const s = store();
     const issues: string[] = [];
@@ -860,6 +869,33 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     };
   },
 
+  // The project's freeform notes. One edit per call, so each can be undone on its own.
+  write_notes: (a) => {
+    const before = store().notes ?? "";
+    const text = a.text as string;
+    const replace = a.mode === "replace";
+    const next = replace || before.trim() === "" ? text : `${before.replace(/\s+$/, "")}\n\n${text}`;
+    if (next.length > MAX_NOTES) return fail(`The notes box holds ${MAX_NOTES} characters; that would make ${next.length}. ${replace ? "Write less" : `There is room for ${Math.max(0, MAX_NOTES - before.length)} more; write less, or tighten the existing notes with edit_notes`}.`);
+    if (next === before) return fail("That leaves the notes as they are.");
+    noteUndo = { before };
+    store().setProjectNotes(next);
+    return { length: next.length, mode: replace ? "replace" : "append" };
+  },
+
+  edit_notes: (a) => {
+    const before = store().notes ?? "";
+    const find = a.find as string;
+    const at = before.indexOf(find);
+    if (at < 0) return fail("That text is not in the notes. get_notes shows them as they are now; copy the text exactly.");
+    if (before.indexOf(find, at + 1) >= 0) return fail("That text appears more than once in the notes. Include more of the text around it so it matches one place.");
+    const next = before.slice(0, at) + (a.replacement as string) + before.slice(at + find.length);
+    if (next.length > MAX_NOTES) return fail(`The notes box holds ${MAX_NOTES} characters; that would make ${next.length}.`);
+    if (next === before) return fail("That leaves the notes as they are.");
+    noteUndo = { before };
+    store().setProjectNotes(next);
+    return { length: next.length };
+  },
+
   // Turns a part that is already on the board, in place (pin 1 or the top-left corner stays put).
   rotate_on_board: (a) => {
     const comp = resolveComponent(a.component as string);
@@ -873,6 +909,11 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     if (lastWrite.revision !== revision || lastWrite.history !== s._history.length) {
       lastWrite = null;
       return fail("The design has changed since the last change made through these tools, so undo is refused: it would undo someone else's edit. The user can undo in the editor.");
+    }
+    if (lastWrite.notes) {
+      s.setProjectNotes(lastWrite.notes.before);
+      lastWrite = null;
+      return { undone: true, what: "the last change to the notes" };
     }
     s.undo();
     lastWrite = null;
@@ -1095,7 +1136,9 @@ function refusal(name: string, args: Args): { def: (typeof TOOL_DEFS)[number] } 
 }
 
 const armUndo = (name: string, readOnly: boolean, before: number) => {
-  if (!readOnly && name !== "undo" && revision !== before) lastWrite = { revision, history: store()._history.length };
+  const notes = noteUndo;
+  noteUndo = null;
+  if (!readOnly && name !== "undo" && revision !== before) lastWrite = { revision, history: store()._history.length, ...(notes ? { notes } : {}) };
 };
 const asError = (e: unknown, name: string): ToolResult => {
   if (e instanceof ToolError) return { ok: false, revision, error: e.message };

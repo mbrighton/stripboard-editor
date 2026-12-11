@@ -1,5 +1,5 @@
 // Checks tool arguments against the small JSON Schema subset schema.ts uses
-// (type, enum, minimum, required, properties, items, minItems, additionalProperties),
+// (type, enum, minimum, minLength, required, properties, items, minItems, additionalProperties),
 // so a model's malformed call gets a precise message instead of a crash.
 
 type Schema = {
@@ -10,6 +10,7 @@ type Schema = {
   items?: Schema;
   minItems?: number;
   minimum?: number;
+  minLength?: number;
   additionalProperties?: boolean;
 };
 
@@ -19,6 +20,7 @@ export function checkAgainst(input: object, value: unknown, path = "arguments"):
   switch (schema.type) {
     case "string":
       if (typeof value !== "string") return `${path} must be a string`;
+      if (schema.minLength !== undefined && value.length < schema.minLength) return `${path} must not be empty`;
       break;
     case "integer":
       if (typeof value !== "number" || !Number.isInteger(value)) return `${path} must be an integer`;
