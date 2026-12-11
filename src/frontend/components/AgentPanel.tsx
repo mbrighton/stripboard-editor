@@ -103,11 +103,13 @@ export default function AgentPanel({ onClose }: { onClose: () => void }) {
             {pending.map((p) => (
               <li key={p.id} className="flex items-start gap-3">
                 <div className="flex-1 min-w-0">
-                  {p.lines.map((line, i) => (
-                    <div key={i} className="text-neutral-900 dark:text-neutral-100 break-words">{line}</div>
-                  ))}
+                  <div className="max-h-64 overflow-y-auto">
+                    {p.lines.map((line, i) => (
+                      <div key={i} className="text-neutral-900 dark:text-neutral-100 break-words whitespace-pre-wrap">{line || "\u00a0"}</div>
+                    ))}
+                  </div>
                   {p.reason && <div className="text-sm italic text-neutral-700 dark:text-neutral-300 break-words">Why: {p.reason}</div>}
-                  {p.caution && <div className="text-xs text-amber-800 dark:text-amber-300">This replaces or deletes existing work. You can undo it afterwards.</div>}
+                  {p.caution && <div className="text-xs text-amber-800 dark:text-amber-300">Check this one with care: it replaces or deletes existing work, or adds a link. You can undo it afterwards.</div>}
                 </div>
                 <button onClick={() => void approve(p.id)} className={`${btn} bg-[#113768] text-white border-transparent hover:bg-[#0d2a50] dark:hover:bg-[#0d2a50]`}>Apply</button>
                 <button onClick={() => reject(p.id)} className={btn}>Reject</button>

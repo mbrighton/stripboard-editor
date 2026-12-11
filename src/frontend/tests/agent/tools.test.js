@@ -662,6 +662,8 @@ fresh();
   ok(/more than once/.test(run("edit_notes", { find: "3V3", replacement: "5V" }).error), "text that appears twice is refused");
   ok(run("edit_notes", { find: "Second line.\n\n", replacement: "" }).ok && !store().notes.includes("Second line."), "an empty replacement deletes");
   ok(!run("write_notes", { text: "" }).ok, "empty text is refused");
+  const whole = store().notes;
+  ok(/most of the notes/.test(run("edit_notes", { find: whole, replacement: "gone" }).error) && store().notes === whole, "an edit that covers most of the notes is refused");
   ok(!run("write_notes", { text: "x".repeat(10001) }).ok && /10000/.test(run("write_notes", { text: "x".repeat(10001) }).error), "text past the box's limit is refused");
   const before = store().notes;
   const seen = getRevision();

@@ -14,6 +14,10 @@ export function reasonOf(a: Args): string {
   return r.length > 300 ? `${r.slice(0, 299)}…` : r;
 }
 
+const URL_IN_TEXT = /(?:https?:\/\/|www\.)[^\s<>"')]+/gi;
+const linksIn = (text: string) => [...new Set(text.match(URL_IN_TEXT) ?? [])];
+const linkLines = (links: string[]) => (links.length > 0 ? [`Adds ${links.length === 1 ? "a link" : "links"} the notes will show as clickable: ${links.join(" ")}`] : []);
+
 export interface ChangeText {
   lines: string[];
   /** Deletes or rearranges more than one thing: worth a second look. */
@@ -40,15 +44,28 @@ export function describeChange(name: string, a: Args): ChangeText {
     case "disconnect":
       return one(`Disconnect ${list(a.pins)} from their nets`);
     case "write_notes": {
-      const t = str(a.text).replace(/\s+/g, " ").trim();
-      const shown = t.length > 240 ? `${t.slice(0, 239)}…` : t;
-      return a.mode === "replace"
-        ? { lines: [`Replace ALL of the project notes with: "${shown}"`], caution: true }
-        : one(`Add to the project notes: "${shown}"`);
+      // The user must see all of what is written, with its line breaks, and any link in it called out.
+      const t = str(a.text);
+      const links = linksIn(t);
+      const replace = a.mode === "replace";
+      return {
+        lines: [replace ? "Replace ALL of the project notes with this text:" : "Add this text to the project notes:", ...t.split("\n"), ...linkLines(links)],
+        caution: replace || links.length > 0,
+      };
     }
     case "edit_notes": {
-      const cut = (v: unknown) => { const t = str(v).replace(/\s+/g, " ").trim(); return t.length > 120 ? `${t.slice(0, 119)}…` : t; };
-      return a.replacement === "" ? one(`In the project notes, delete "${cut(a.find)}"`) : one(`In the project notes, change "${cut(a.find)}" to "${cut(a.replacement)}"`);
+      const find = str(a.find);
+      const rep = str(a.replacement);
+      const links = linksIn(rep);
+      return {
+        lines: [
+          rep === "" ? "In the project notes, delete this text:" : "In the project notes, replace this text:",
+          ...find.split("\n"),
+          ...(rep === "" ? [] : ["with:", ...rep.split("\n")]),
+          ...linkLines(links),
+        ],
+        caution: rep === "" || links.length > 0,
+      };
     }
     case "set_value":
       return one(`Set ${str(a.component)} to ${str(a.value)}`);

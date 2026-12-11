@@ -887,6 +887,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     const find = a.find as string;
     const at = before.indexOf(find);
     if (at < 0) return fail("That text is not in the notes. get_notes shows them as they are now; copy the text exactly.");
+    if (find.length > before.length / 2) return fail("That passage is most of the notes. To rewrite them, use write_notes with mode \"replace\", which the user sees as a full overwrite.");
     if (before.indexOf(find, at + 1) >= 0) return fail("That text appears more than once in the notes. Include more of the text around it so it matches one place.");
     const next = before.slice(0, at) + (a.replacement as string) + before.slice(at + find.length);
     if (next.length > MAX_NOTES) return fail(`The notes box holds ${MAX_NOTES} characters; that would make ${next.length}.`);
