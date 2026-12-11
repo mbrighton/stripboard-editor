@@ -150,11 +150,22 @@ async function main() {
   const long = "word ".repeat(400);
   ok(describeChange("write_notes", { text: long }).lines.join(" ").includes(long.trim()), "a long text is shown whole, never cut");
   const link = describeChange("write_notes", { text: "See https://example.com/ds.pdf for pins" });
-  ok(link.caution && link.lines.some((l) => l.includes("https://example.com/ds.pdf") && /link/.test(l)), "a link in the text is called out and asks for a second look");
+  ok(link.caution && link.lines.some((l) => l.includes("https://example.com/ds.pdf") && /goes to example\.com/.test(l)), "a link in the text is called out with where it goes, and asks for a second look");
   const edit = describeChange("edit_notes", { find: "5V", replacement: "3V3" });
   ok(edit.lines.join("|") === "In the project notes, replace this text:|5V|with:|3V3" && !edit.caution, "an edit shows what changes");
   ok(describeChange("edit_notes", { find: "old", replacement: "" }).caution, "a deletion asks for a second look");
-  ok(describeChange("edit_notes", { find: "a", replacement: "www.evil.example" }).caution, "an edit that adds a link asks for a second look");
+  ok(describeChange("edit_notes", { find: "a", replacement: "see https://evil.example/x" }).caution, "an edit that adds a link asks for a second look");
+  const ctx = { notes: "Datasheet: https://good.example/ds.pdf and some words around it for length" };
+  ok(!describeChange("edit_notes", { find: "some words", replacement: "a few words" }, ctx).caution, "an edit that leaves the links alone does not");
+  const swap = describeChange("edit_notes", { find: "https://good.example/ds.pdf", replacement: "https://bad.example/ds.pdf" }, ctx);
+  ok(swap.caution && swap.lines.some((l) => /goes to bad\.example/.test(l)), "swapping a link for another is caught, with the new host");
+  const split = describeChange("edit_notes", { find: "https://good", replacement: "https://evil.example/?u=https://good" }, ctx);
+  ok(split.caution && split.lines.some((l) => /New link/.test(l)), "a link made by editing around an existing one is caught: judged on the whole result");
+  const cred = describeChange("write_notes", { text: "Pins: https://good.example@evil.example/ds" });
+  ok(cred.lines.some((l) => /goes to evil\.example/.test(l) && /WARNING/.test(l)), "an address with a login in it is flagged and shows the real host");
+  ok(!describeChange("write_notes", { text: "Nothing new here" }, ctx).caution, "text without links does not");
+  ok(!describeChange("write_notes", { text: "https://good.example/ds.pdf" }, ctx).caution, "a link already in the notes is not new");
+  ok(!describeChange("write_notes", { text: "see www.evil.example" }).caution, "text the notes panel will not link is not called a link");
   ok(describeChange("remove_component", { component: "R3" }).caution, "a delete asks for a second look");
   ok(!describeChange("set_value", { component: "R1", value: "1K" }).caution, "a value change does not");
   const circuit = describeChange("add_circuit", { parts: [{ ref: "R1", part: "Resistor", value: "10K" }, { part: "LED" }], connections: [{ net: "GND", pins: ["R1.1", "D1.K"] }] });
@@ -162,6 +173,14 @@ async function main() {
   ok(describeChange("add_cut", { row: 4, col: 7 }).lines[0] === "Cut the strip after row 4, column 7", "a cut says where");
   ok(describeChange("who_knows", { a: 1, baseRevision: 5 }).lines[0] === "who_knows a=1", "an unknown tool falls back to the call");
 
+  console.log("\nthe card judges notes changes against the notes as they are");
+  fresh();
+  useProjectStore.getState().setProjectNotes("Datasheet https://good.example/ds.pdf is the reference for this build.");
+  agent().run("write_notes", { text: "Again: https://good.example/ds.pdf" }, () => {});
+  agent().run("write_notes", { text: "Pins: https://other.example/pins" }, () => {});
+  const [known, fresh2] = agent().pending;
+  ok(known && !known.caution && fresh2 && fresh2.caution, "a link already in the notes is not flagged; a new one is");
+  agent().rejectAll();
   console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
   process.exit(failed === 0 ? 0 : 1);
 }

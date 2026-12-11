@@ -2,6 +2,9 @@
 // it. One line per effect, no coordinates unless the user would think in
 // them. Unknown tools fall back to the call itself.
 
+import { extractLinks } from "@/utils/linkPattern";
+import { nextNotes } from "./notesEdit";
+
 type Args = Record<string, unknown>;
 
 const str = (v: unknown) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
@@ -14,9 +17,34 @@ export function reasonOf(a: Args): string {
   return r.length > 300 ? `${r.slice(0, 299)}…` : r;
 }
 
-const URL_IN_TEXT = /(?:https?:\/\/|www\.)[^\s<>"')]+/gi;
-const linksIn = (text: string) => [...new Set(text.match(URL_IN_TEXT) ?? [])];
-const linkLines = (links: string[]) => (links.length > 0 ? [`Adds ${links.length === 1 ? "a link" : "links"} the notes will show as clickable: ${links.join(" ")}`] : []);
+/** Where a link really goes, for the card: its host, and a warning if it carries a login (a classic disguise). */
+function linkLine(link: string): string {
+  try {
+    const u = new URL(link);
+    const login = u.username || u.password ? " WARNING: the address contains a user name or password, so the real site is the host shown here, not the text before the @." : "";
+    return `New link ${link} goes to ${u.host}.${login}`;
+  } catch {
+    return `New link ${link}`;
+  }
+}
+
+/** Links the notes would show that they do not show now. Judged on the whole resulting text, by the notes panel's own link rule. */
+function newLinks(tool: string, a: Args, ctx?: DescribeContext): string[] {
+  if (ctx?.notes !== undefined) {
+    const r = nextNotes(ctx.notes, tool, a);
+    if ("text" in r) {
+      const had = new Set(extractLinks(ctx.notes));
+      return extractLinks(r.text).filter((l) => !had.has(l));
+    }
+  }
+  // the edit cannot be worked out here (it will be refused when it runs): judge the text it brings
+  return extractLinks(str(tool === "write_notes" ? a.text : a.replacement));
+}
+
+export interface DescribeContext {
+  /** The notes as they are now, so a change to them can be judged as a whole. */
+  notes?: string;
+}
 
 export interface ChangeText {
   lines: string[];
@@ -24,7 +52,7 @@ export interface ChangeText {
   caution: boolean;
 }
 
-export function describeChange(name: string, a: Args): ChangeText {
+export function describeChange(name: string, a: Args, ctx?: DescribeContext): ChangeText {
   const one = (line: string, caution = false): ChangeText => ({ lines: [line], caution });
   switch (name) {
     case "add_component":
@@ -46,23 +74,23 @@ export function describeChange(name: string, a: Args): ChangeText {
     case "write_notes": {
       // The user must see all of what is written, with its line breaks, and any link in it called out.
       const t = str(a.text);
-      const links = linksIn(t);
+      const links = newLinks("write_notes", a, ctx);
       const replace = a.mode === "replace";
       return {
-        lines: [replace ? "Replace ALL of the project notes with this text:" : "Add this text to the project notes:", ...t.split("\n"), ...linkLines(links)],
+        lines: [replace ? "Replace ALL of the project notes with this text:" : "Add this text to the project notes:", ...t.split("\n"), ...links.map(linkLine)],
         caution: replace || links.length > 0,
       };
     }
     case "edit_notes": {
       const find = str(a.find);
       const rep = str(a.replacement);
-      const links = linksIn(rep);
+      const links = newLinks("edit_notes", a, ctx);
       return {
         lines: [
           rep === "" ? "In the project notes, delete this text:" : "In the project notes, replace this text:",
           ...find.split("\n"),
           ...(rep === "" ? [] : ["with:", ...rep.split("\n")]),
-          ...linkLines(links),
+          ...links.map(linkLine),
         ],
         caution: rep === "" || links.length > 0,
       };
@@ -76,7 +104,7 @@ export function describeChange(name: string, a: Args): ChangeText {
     case "propose_changes": {
       const steps = Array.isArray(a.changes) ? (a.changes as { tool?: unknown; args?: Args }[]) : [];
       const inner = steps.map((st) => {
-        const c = describeChange(str(st.tool), st.args ?? {});
+        const c = describeChange(str(st.tool), st.args ?? {}, ctx);
         const why = reasonOf(st.args ?? {});
         // a step's own reason goes after its first line
         return why ? { ...c, lines: [`${c.lines[0]} (${why})`, ...c.lines.slice(1)] } : c;

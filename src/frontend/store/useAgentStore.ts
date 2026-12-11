@@ -195,7 +195,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const bad = preflight(name, args);
     if (bad) return execute(name, args);
     const id = nextPending++;
-    const change = describeChange(name, args);
+    const change = describeChange(name, args, { notes: useProjectStore.getState().notes ?? "" });
     set((st) => ({ pending: [...st.pending, { id, at: Date.now(), tool: name, lines: change.lines, caution: change.caution, reason: reasonOf(args) }] }));
     hold?.();
     return new Promise<CallResult>((resolve) => waiting.set(id, { name, args, resolve }));

@@ -24,6 +24,8 @@
     "../../lib/agent/bridge.ts",
     "../../store/useAgentStore.ts",
     "../../lib/agent/browser.ts",
-    "../../lib/agent/describe.ts"
+    "../../lib/agent/describe.ts",
+    "../../lib/agent/notesEdit.ts",
+    "../../utils/linkPattern.ts"
   ]
 }

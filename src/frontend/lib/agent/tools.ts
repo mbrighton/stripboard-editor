@@ -28,6 +28,7 @@ import { sameCut } from "@/components/stripboard/bodyCuts";
 import { GRID_SIZE, snapToGrid } from "@/utils/schematicConstants";
 import { BATCHABLE, MAX_BATCH_STEPS, TOOL_DEFS } from "./schema";
 import { getAutoLayout } from "./browser";
+import { MAX_NOTES, nextNotes } from "./notesEdit";
 import { checkAgainst } from "./validate";
 
 export type ToolResult =
@@ -70,7 +71,7 @@ let lastWrite: { revision: number; history: number; notes?: { before: string } }
 // Notes are outside the editor's undo history (undoing a drawing edit must not
 // rewind the user's typing), so a notes change carries its own undo.
 let noteUndo: { before: string } | null = null;
-const MAX_NOTES = 10000; // the notes box's own limit
+
 
 /** Whether `undo` would take back the tools' last change (nothing else has touched the design since). */
 export const canUndoAgentChange = () =>
@@ -720,6 +721,16 @@ const READ: Record<string, (a: Args) => unknown> = {
   },
 };
 
+/** Applies a notes tool. One edit per call, so each can be undone on its own. */
+function changeNotes(tool: string, a: Args): { length: number } {
+  const before = store().notes ?? "";
+  const r = nextNotes(before, tool, a);
+  if ("error" in r) return fail(r.error);
+  noteUndo = { before };
+  store().setProjectNotes(r.text);
+  return { length: r.text.length };
+}
+
 // ── Writing ──────────────────────────────────────────
 
 const WRITE: Record<string, (a: Args) => unknown> = {
@@ -870,32 +881,8 @@ const WRITE: Record<string, (a: Args) => unknown> = {
   },
 
   // The project's freeform notes. One edit per call, so each can be undone on its own.
-  write_notes: (a) => {
-    const before = store().notes ?? "";
-    const text = a.text as string;
-    const replace = a.mode === "replace";
-    const next = replace || before.trim() === "" ? text : `${before.replace(/\s+$/, "")}\n\n${text}`;
-    if (next.length > MAX_NOTES) return fail(`The notes box holds ${MAX_NOTES} characters; that would make ${next.length}. ${replace ? "Write less" : `There is room for ${Math.max(0, MAX_NOTES - before.length)} more; write less, or tighten the existing notes with edit_notes`}.`);
-    if (next === before) return fail("That leaves the notes as they are.");
-    noteUndo = { before };
-    store().setProjectNotes(next);
-    return { length: next.length, mode: replace ? "replace" : "append" };
-  },
-
-  edit_notes: (a) => {
-    const before = store().notes ?? "";
-    const find = a.find as string;
-    const at = before.indexOf(find);
-    if (at < 0) return fail("That text is not in the notes. get_notes shows them as they are now; copy the text exactly.");
-    if (find.length > before.length / 2) return fail("That passage is most of the notes. To rewrite them, use write_notes with mode \"replace\", which the user sees as a full overwrite.");
-    if (before.indexOf(find, at + 1) >= 0) return fail("That text appears more than once in the notes. Include more of the text around it so it matches one place.");
-    const next = before.slice(0, at) + (a.replacement as string) + before.slice(at + find.length);
-    if (next.length > MAX_NOTES) return fail(`The notes box holds ${MAX_NOTES} characters; that would make ${next.length}.`);
-    if (next === before) return fail("That leaves the notes as they are.");
-    noteUndo = { before };
-    store().setProjectNotes(next);
-    return { length: next.length };
-  },
+  write_notes: (a) => changeNotes("write_notes", a),
+  edit_notes: (a) => changeNotes("edit_notes", a),
 
   // Turns a part that is already on the board, in place (pin 1 or the top-left corner stays put).
   rotate_on_board: (a) => {

@@ -1,14 +1,8 @@
 import React from "react";
 
-// http(s) only, so a pasted "javascript:" or "data:" URI never becomes a link.
-// The last character can't be punctuation, so a URL ending a sentence doesn't
-// swallow the period (or the closing bracket of "(see https://…)").
-const URL_PATTERN = /https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]}]/g;
+import { URL_PATTERN, extractLinks } from "./linkPattern";
 
-/** The links in a text, deduplicated, in the order they appear. */
-export function extractLinks(text: string): string[] {
-  return [...new Set(text.match(URL_PATTERN) ?? [])];
-}
+export { extractLinks };
 
 /** Split text into plain runs and clickable links. Never emits HTML. */
 export function linkify(text: string): React.ReactNode[] {
