@@ -186,7 +186,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
           )}
 
           {showBom && (
-          <div className="p-[10mm]">
+          <div className="print-keep p-[10mm]">
             <div className="text-sm font-semibold mb-2">{name} | bill of materials</div>
             <table className="print-bom w-full text-xs border-collapse">
               <thead>
@@ -214,7 +214,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
           </div>
           )}
           {showWiring && wiring.length > 0 && (
-          <div className="p-[10mm]">
+          <div className="print-keep p-[10mm]">
             <div className="text-sm font-semibold mb-1">{name} | off-board wiring</div>
             <div className="text-xs text-neutral-600 mb-2">
               These parts are mounted off the board. Run one wire from each pin to its solder pad, which is labelled on the component sheet.
@@ -242,7 +242,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
           </div>
           )}
           {printNotes && (
-          <div className="p-[10mm]">
+          <div className="print-keep p-[10mm]">
             <div className="text-sm font-semibold mb-2">{name} | notes</div>
             {description && (
               <div className="text-xs mb-3">
