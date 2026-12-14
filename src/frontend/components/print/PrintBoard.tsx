@@ -212,15 +212,15 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
       <g fontSize={12} fill="#444">
         {Array.from({ length: Math.ceil(board.rows / 5) }, (_, i) => i * 5).map((r) => (
           <g key={`rl${r}`}>
-            <text x={minX - 16} y={rowY(r)} textAnchor="end" dominantBaseline="central">R{r}</text>
-            <text x={maxX + 16} y={rowY(r)} textAnchor="start" dominantBaseline="central">R{r}</text>
+            <text x={minX - 16} y={rowY(r)} textAnchor="end" dominantBaseline="central">{r}</text>
+            <text x={maxX + 16} y={rowY(r)} textAnchor="start" dominantBaseline="central">{r}</text>
           </g>
         ))}
         {Array.from({ length: Math.ceil(board.cols / 5) }, (_, i) => i * 5).map((c) => (
           <g key={`cl${c}`}>
             {/* the origin note already says C0 at the top */}
-            {c > 0 && <text x={colX(c)} y={minY - 14} textAnchor="middle">C{c}</text>}
-            <text x={colX(c)} y={maxY + 22} textAnchor="middle">C{c}</text>
+            {c > 0 && <text x={colX(c)} y={minY - 14} textAnchor="middle">{c}</text>}
+            <text x={colX(c)} y={maxY + 22} textAnchor="middle">{c}</text>
           </g>
         ))}
       </g>
