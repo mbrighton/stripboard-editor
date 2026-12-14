@@ -18,3 +18,34 @@ export function registerAutoLayout(runner: AutoLayoutRunner | null): void {
   autoLayout = runner;
 }
 export const getAutoLayout = () => autoLayout;
+
+/** One branch of the open project, as the tools need it. */
+export interface BranchInfo {
+  id: string;
+  name: string;
+  /** The project's main branch. */
+  main: boolean;
+  /** Merged into its parent: finished, kept only for the history. */
+  merged: boolean;
+  /** Name of the branch it was started from, when that branch still exists. */
+  parent: string | null;
+}
+
+/** The open stored project's branches, and what the branch dialog can do with them. */
+export interface BranchApi {
+  /** The id of the branch that is open. */
+  current: () => string;
+  list: () => BranchInfo[];
+  /** Opens a branch; may ask the user about unsaved changes first. Resolves false when the user chose to stay. Throws a readable Error. */
+  open: (id: string) => Promise<boolean>;
+  /** Starts a branch from `from` and opens it. Resolves false when the user chose to stay. Throws a readable Error. */
+  create: (name: string, from: string) => Promise<boolean>;
+}
+
+let branches: BranchApi | null = null;
+
+/** The page registers this while a stored project is open; a project not yet stored has no branches. */
+export function registerBranches(api: BranchApi | null): void {
+  branches = api;
+}
+export const getBranches = () => branches;

@@ -27,7 +27,7 @@ import { cutFits, hasHole } from "@/components/stripboard/boardPattern";
 import { sameCut } from "@/components/stripboard/bodyCuts";
 import { GRID_SIZE, snapToGrid } from "@/utils/schematicConstants";
 import { BATCHABLE, MAX_BATCH_STEPS, TOOL_DEFS } from "./schema";
-import { getAutoLayout } from "./browser";
+import { getAutoLayout, getBranches, type BranchInfo } from "./browser";
 import { MAX_NOTES, nextNotes } from "./notesEdit";
 import { checkAgainst } from "./validate";
 
@@ -665,6 +665,21 @@ const READ: Record<string, (a: Args) => unknown> = {
     return { notes: text, length: text.length, room: Math.max(0, MAX_NOTES - text.length), limit: MAX_NOTES };
   },
 
+  list_branches: () => {
+    const api = getBranches();
+    const s = store();
+    if (!api) {
+      return {
+        stored: false,
+        branches: [],
+        unsavedChanges: s.isDirty,
+        note: "This project has no branches here: it is not stored yet, or the editor page that holds the branches is not open. save_project stores a new project; its first save makes the main branch.",
+      };
+    }
+    const current = api.current();
+    return { stored: true, current: api.list().find((b) => b.id === current)?.name ?? null, unsavedChanges: s.isDirty, branches: api.list().map((b) => ({ name: b.name, main: b.main, merged: b.merged, parent: b.parent })) };
+  },
+
   check_design: () => {
     const s = store();
     const issues: string[] = [];
@@ -1097,7 +1112,56 @@ const WRITE: Record<string, (a: Args) => unknown> = {
 const DEFS = new Map(TOOL_DEFS.map((d) => [d.name, d]));
 
 /** Tools that wait on the page (a solver in a Web Worker), so they answer later. */
+/** The branch a name points at: exact (ignoring case), else a unique one that starts with it. */
+function findBranch(api: NonNullable<ReturnType<typeof getBranches>>, name: string): BranchInfo {
+  const all = api.list();
+  const want = name.trim().toLowerCase();
+  const exact = all.filter((b) => b.name.toLowerCase() === want);
+  if (exact.length === 1) return exact[0];
+  const found = exact.length > 1 ? exact : all.filter((b) => b.name.toLowerCase().startsWith(want));
+  if (found.length === 1) return found[0];
+  const names = list(all.map((b) => `"${b.name}"`));
+  if (found.length === 0) return fail(`No branch named "${name}". The branches are ${names}.`);
+  return fail(`"${name}" matches more than one branch: ${list(found.map((b) => `"${b.name}"`))}. Use the full name.`);
+}
+
+const noBranches = () =>
+  fail("This project has no branches here: it is not stored yet, or the editor page that holds them is not open. save_project stores a new project first.");
+
 const ASYNC: Record<string, (a: Args) => Promise<unknown>> = {
+  switch_branch: async (a) => {
+    const api = getBranches() ?? noBranches();
+    const target = findBranch(api, a.branch as string);
+    if (target.merged) return fail(`"${target.name}" was merged and is finished, so it cannot be opened for editing. Open main or start a new branch.`);
+    if (target.id === api.current()) return fail(`"${target.name}" is already open.`);
+    try {
+      if (!(await api.open(target.id))) return fail("The user chose to stay on the open branch, so nothing was changed.");
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : "The branch could not be opened.");
+    }
+    return { branch: target.name, design: READ.get_design_summary({}) };
+  },
+  create_branch: async (a) => {
+    const api = getBranches() ?? noBranches();
+    const name = (a.name as string).trim();
+    if (!name) return fail("Give the branch a name.");
+    if (api.list().some((b) => b.name.toLowerCase() === name.toLowerCase())) return fail(`A branch named "${name}" already exists. Pick another name.`);
+    const from = a.from === undefined ? api.list().find((b) => b.id === api.current()) : findBranch(api, a.from as string);
+    if (!from) return fail("The open branch is not known yet. Try again.");
+    if (from.merged) return fail(`"${from.name}" was merged and is finished; start from another branch.`);
+    try {
+      if (!(await api.create(name, from.id))) return fail("The user chose to stay on the open branch, so nothing was changed.");
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : "The branch could not be created.");
+    }
+    return { branch: name, from: from.name, design: READ.get_design_summary({}) };
+  },
+  save_project: async () => {
+    const save = store().saveNow;
+    if (!save) return fail("The editor page that saves this project is not open here.");
+    if (!(await save())) return fail("The save did not go through (it failed, or another save was already running). The design is unchanged; try again, or ask the user to check the save status in the editor.");
+    return { saved: true, unsavedChanges: store().isDirty, branch: getBranches()?.list().find((b) => b.id === getBranches()?.current())?.name ?? null };
+  },
   run_auto_layout: async () => {
     const run = getAutoLayout();
     if (!run) return fail("Auto-layout is not available: the editor's board view is not open here, or it cannot lay out this board (a board with a pattern is laid out by hand).");
@@ -1126,6 +1190,8 @@ function refusal(name: string, args: Args): { def: (typeof TOOL_DEFS)[number] } 
 const armUndo = (name: string, readOnly: boolean, before: number) => {
   const notes = noteUndo;
   noteUndo = null;
+  // Opening another branch replaces the whole design: there is nothing of the tools' to take back
+  if (name === "switch_branch" || name === "create_branch") { lastWrite = null; return; }
   if (!readOnly && name !== "undo" && revision !== before) lastWrite = { revision, history: store()._history.length, ...(notes ? { notes } : {}) };
 };
 const asError = (e: unknown, name: string): ToolResult => {

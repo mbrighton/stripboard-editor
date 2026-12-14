@@ -143,6 +143,12 @@ export function describeChange(name: string, a: Args, ctx?: DescribeContext): Ch
       return one(`Mend the cut at row ${str(a.row)}, column ${str(a.col)}`);
     case "run_auto_layout":
       return one("Run auto-layout: re-arranges every unlocked part on the board and replans its cuts and wires", true);
+    case "switch_branch":
+      return one(`Open branch "${str(a.branch)}": its design replaces the one on screen. If you have unsaved changes you are asked to save or discard them first`);
+    case "create_branch":
+      return one(`Start a new branch "${str(a.name)}" from ${a.from === undefined ? "the open branch" : `"${str(a.from)}"`} and open it`);
+    case "save_project":
+      return one("Save the project to its stored copy, on the open branch");
     case "undo":
       return one("Undo the assistant's last change");
     default: {

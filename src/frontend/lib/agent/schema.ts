@@ -299,7 +299,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "propose_changes",
     description:
-      `Make several related changes as one step the user approves once: give it a short title and the list of steps, each a tool name and its arguments (for example the parts, wires and cuts for one circuit). The user sees one card listing every step in plain words. Steps run in order, so a later step may use what an earlier one made (add a part, then connect it). All or nothing: if any step fails, none is kept and the error names the step. One undo step. Use it instead of many separate calls whenever the changes belong together. Up to ${MAX_BATCH_STEPS} steps. Not allowed inside it: undo, write_notes, edit_notes, run_auto_layout (call it on its own) and propose_changes. Put baseRevision here, not on the steps.`,
+      `Make several related changes as one step the user approves once: give it a short title and the list of steps, each a tool name and its arguments (for example the parts, wires and cuts for one circuit). The user sees one card listing every step in plain words. Steps run in order, so a later step may use what an earlier one made (add a part, then connect it). All or nothing: if any step fails, none is kept and the error names the step. One undo step. Use it instead of many separate calls whenever the changes belong together. Up to ${MAX_BATCH_STEPS} steps. Not allowed inside it: undo, write_notes, edit_notes, create_branch, switch_branch, save_project, run_auto_layout (call it on its own) and propose_changes. Put baseRevision here, not on the steps.`,
     readOnly: false,
     inputSchema: {
       type: "object",
@@ -408,6 +408,49 @@ export const TOOL_DEFS: ToolDef[] = [
       required: ["parts"],
       additionalProperties: false,
     },
+  },
+  {
+    name: "list_branches",
+    description:
+      "The branches of the open project: each one's name, whether it is main, whether it was merged (finished: it cannot be opened for editing) and the branch it was started from, plus which one is open and whether the open one has unsaved changes. A project that is not stored yet has no branches: save_project stores it first.",
+    readOnly: true,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "switch_branch",
+    description:
+      "Open another branch of the project: its design replaces the one in the editor, so read the design again afterwards. If the open branch has unsaved changes the user is asked whether to save or discard them first (they can also cancel, which is reported). Name a branch as list_branches shows it. One call; not part of a propose_changes bundle and not undoable with undo.",
+    readOnly: false,
+    slow: true,
+    inputSchema: {
+      type: "object",
+      properties: { branch: { type: "string", minLength: 1, description: "The branch name." } },
+      required: ["branch"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_branch",
+    description:
+      "Start a new branch holding a copy of an existing one (the open branch unless `from` is given) and open it, so later changes go there and the original stays as it was. Use it before a risky or experimental change. If the open branch has unsaved changes the user is asked whether to save or discard them first. Branch names must differ from the other branches' names. Not part of a propose_changes bundle and not undoable with undo.",
+    readOnly: false,
+    slow: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", minLength: 1, description: "The new branch's name." },
+        from: { type: "string", description: "The branch to copy. Defaults to the open one." },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_project",
+    description:
+      "Save the open design to the user's stored project, on the open branch, as the editor's Save button does. The user's own edits are saved with it. Does not change the design, so it is not undoable. A project that is not stored yet is stored by its first save.",
+    readOnly: false,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "run_auto_layout",

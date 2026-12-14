@@ -14,7 +14,7 @@ Module._resolveFilename = function (request, ...rest) {
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
 const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
 const { stripboardMap } = require(path.join(OUT, "components/stripboard/boardPattern.js"));
-const { registerAutoLayout } = require(path.join(OUT, "lib/agent/browser.js"));
+const { registerAutoLayout, registerBranches } = require(path.join(OUT, "lib/agent/browser.js"));
 const { TOOL_DEFS, BATCHABLE } = require(path.join(OUT, "lib/agent/schema.js"));
 
 let failed = 0;
@@ -386,7 +386,7 @@ fresh();
   const writes = TOOL_DEFS.filter((d) => !d.readOnly).map((d) => d.name);
   const left = writes.filter((n) => !BATCHABLE.includes(n)).sort();
   ok(BATCHABLE.every((n) => writes.includes(n)), "every bundled tool is a real write tool");
-  ok(left.join() === "edit_notes,propose_changes,run_auto_layout,undo,write_notes", "only undo, notes, auto-layout and the bundle itself are left out");
+  ok(left.join() === "create_branch,edit_notes,propose_changes,run_auto_layout,save_project,switch_branch,undo,write_notes", "only undo, notes, branches, saving, auto-layout and the bundle itself are left out");
 
   const depth0 = store()._history.length;
   const ok1 = run("propose_changes", {
@@ -726,7 +726,100 @@ async function autoLayoutTests() {
   ok((await runToolAsync("get_netlist", {})).ok, "other tools pass straight through runToolAsync");
 }
 
-autoLayoutTests().then(() => {
+async function branchTests() {
+  console.log("\nbranches and saving");
+  fresh();
+  const none = run("list_branches", {});
+  ok(none.ok && none.data.stored === false && none.data.branches.length === 0, "with no branches registered it says the project is not stored");
+  const noSwitch = await runToolAsync("switch_branch", { branch: "main" });
+  ok(!noSwitch.ok && /no branches here/.test(noSwitch.error), "switching with no branches says so");
+  ok(!(await runToolAsync("create_branch", { name: "x" })).ok, "so does creating");
+
+  let open = "m";
+  const log = [];
+  let stay = false;
+  const all = [
+    { id: "m", name: "main", main: true, merged: false, parent: null },
+    { id: "a", name: "Amp stage", main: false, merged: false, parent: "main" },
+    { id: "b", name: "Amp stage 2", main: false, merged: false, parent: "main" },
+    { id: "d", name: "Done", main: false, merged: true, parent: "main" },
+  ];
+  const api = {
+    current: () => open,
+    list: () => all,
+    open: async (id) => { log.push(`open ${id}`); if (stay) return false; open = id; store().setProjectName(`on ${id}`); return true; },
+    create: async (name, from) => {
+      log.push(`create ${name} from ${from}`);
+      if (name === "boom") throw new Error("The server said no");
+      if (stay) return false;
+      open = "n"; all.push({ id: "n", name, main: false, merged: false, parent: all.find((b) => b.id === from).name }); return true;
+    },
+  };
+  registerBranches(api);
+
+  const l = run("list_branches", {});
+  ok(l.data.stored && l.data.current === "main" && l.data.branches.length === 4, "lists the branches and the open one");
+  ok(l.data.branches.every((b) => b.id === undefined) && l.data.branches[3].merged === true, "ids stay out of the answer; merged is shown");
+
+  ok(/No branch named/.test((await runToolAsync("switch_branch", { branch: "zzz" })).error), "an unknown name is refused with the names");
+  ok(/more than one/.test((await runToolAsync("switch_branch", { branch: "amp" })).error), "an ambiguous prefix is refused");
+  ok(/merged/.test((await runToolAsync("switch_branch", { branch: "done" })).error), "a merged branch cannot be opened");
+  ok(/already open/.test((await runToolAsync("switch_branch", { branch: "MAIN" })).error), "the open branch is refused");
+  ok(log.length === 0, "no refusal reached the page");
+
+  const sw = await runToolAsync("switch_branch", { branch: "amp stage 2" });
+  ok(sw.ok && sw.data.branch === "Amp stage 2" && log.join() === "open b", "an exact name (case ignored) opens that branch");
+  ok(sw.data.design.name === "on b", "the answer carries the new design");
+  ok(!runTool("undo", {}).ok, "a switch is not something undo takes back");
+  const px = await runToolAsync("switch_branch", { branch: "main" });
+  ok(px.ok && open === "m", "and back to main");
+
+  stay = true;
+  const st = await runToolAsync("switch_branch", { branch: "Amp stage" });
+  ok(!st.ok && /chose to stay/.test(st.error), "a user who stays is reported");
+  stay = false;
+
+  ok(/already exists/.test((await runToolAsync("create_branch", { name: "AMP STAGE" })).error), "a name already used is refused");
+  ok(/No branch named/.test((await runToolAsync("create_branch", { name: "x", from: "nope" })).error), "an unknown source is refused");
+  ok(/merged/.test((await runToolAsync("create_branch", { name: "x", from: "done" })).error), "a merged source is refused");
+  log.length = 0;
+  const cr = await runToolAsync("create_branch", { name: "Try filter" });
+  ok(cr.ok && cr.data.from === "main" && log.join() === "create Try filter from m", "a new branch starts from the open one by default");
+  const cr2 = await runToolAsync("create_branch", { name: "Other", from: "amp stage 2" });
+  ok(cr2.ok && cr2.data.from === "Amp stage 2" && log[1] === "create Other from b", "or from a named one");
+  const boom = await runToolAsync("create_branch", { name: "boom" });
+  ok(!boom.ok && boom.error === "The server said no", "the page's own error text reaches the model");
+  stay = true;
+  ok(/chose to stay/.test((await runToolAsync("create_branch", { name: "Quiet" })).error), "a user who stays stops a create");
+  stay = false;
+
+  const bundle = run("propose_changes", { title: "t", changes: [{ tool: "switch_branch", args: { branch: "main" } }] });
+  ok(!bundle.ok && /must be one of/.test(bundle.error) && !/switch_branch|create_branch|save_project/.test(bundle.error.replace(/^.*must be one of/, "")), "a branch change cannot be bundled");
+  ok(!run("switch_branch", { branch: "main" }).ok && /runToolAsync/.test(run("switch_branch", { branch: "main" }).error), "the synchronous entry refuses it");
+  setWritesAllowed(false);
+  ok(/turned writing off/.test((await runToolAsync("switch_branch", { branch: "Amp stage" })).error), "read-only mode refuses a switch");
+  ok(/turned writing off/.test((await runToolAsync("save_project", {})).error), "and a save");
+  ok(run("list_branches", {}).ok, "but listing still works");
+  setWritesAllowed(true);
+  registerBranches(null);
+
+  console.log("\nsaving");
+  store().setSaveNow(null);
+  ok(/not open here/.test((await runToolAsync("save_project", {})).error), "with no save registered it says so");
+  let saves = 0;
+  store().setSaveNow(async () => { saves++; return false; });
+  ok(/did not go through/.test((await runToolAsync("save_project", {})).error) && saves === 1, "a save that fails is an error");
+  store().setSaveNow(async () => { saves++; useProjectStore.setState({ isDirty: false }); return true; });
+  useProjectStore.setState({ isDirty: true });
+  const sv = await runToolAsync("save_project", {});
+  ok(sv.ok && sv.data.saved === true && sv.data.unsavedChanges === false && saves === 2, "a good save reports it and that nothing is unsaved");
+  const r0 = getRevision();
+  await runToolAsync("save_project", {});
+  ok(getRevision() === r0, "saving does not move the revision");
+  store().setSaveNow(null);
+}
+
+autoLayoutTests().then(branchTests).then(() => {
 console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
 });
