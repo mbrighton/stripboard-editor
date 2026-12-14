@@ -48,7 +48,7 @@ const partProps = {
 export const BATCHABLE = [
   "add_component", "set_value", "set_package", "connect", "add_circuit", "remove_component", "rename_net",
   "place_on_board", "add_board_wire", "remove_board_wire", "add_cut", "remove_cut",
-  "move_component", "rotate_on_board", "orient_label", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
+  "move_component", "rotate_on_board", "orient_label", "remove_label", "move_wire", "add_schematic_wire", "remove_schematic_wire", "disconnect",
 ] as const;
 
 export const MAX_BATCH_STEPS = 50;
@@ -202,6 +202,21 @@ export const TOOL_DEFS: ToolDef[] = [
         label: { type: "string", description: "The label's id, from get_schematic." },
         rotation: { type: "integer", enum: [0, 90, 180, 270] },
         mirror: { type: "boolean", description: "Flip left to right." },
+        baseRevision,
+      },
+      required: ["label"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "remove_label",
+    description:
+      "Delete a net label (a ground or power symbol or a plain label) from the schematic. Name it by the id get_schematic lists. A label is what puts its pin on a named net, so deleting it can leave pins unconnected; the answer lists any pin that is no longer on the net it was on (lostConnection). Part labels such as R1 are not net labels: delete the part with remove_component. One undo step.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        label: { type: "string", description: "The net label's id, from get_schematic." },
         baseRevision,
       },
       required: ["label"],

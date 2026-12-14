@@ -129,6 +129,8 @@ export function describeChange(name: string, a: Args, ctx?: DescribeContext): Ch
       const bits = [a.mirror === true ? "mirror it" : "", a.rotation !== undefined ? `turn it to ${str(a.rotation)}°` : ""].filter(Boolean);
       return one(`Net label ${str(a.label)}: ${bits.join(", ")}`);
     }
+    case "remove_label":
+      return one(`Delete net label ${str(a.label)}: any pin it names a net for may be left unconnected`, true);
     case "rotate_on_board":
       return one(`Turn ${str(a.component)} on the board to ${str(a.rotation)}°`);
     case "place_on_board":

@@ -1024,6 +1024,16 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     });
   },
 
+  remove_label: (a) => {
+    const label = store().netLabels.find((l) => l.id === a.label) ?? fail(`No net label has the id "${a.label}". get_schematic lists them. (Part labels such as R1 are not net labels: remove_component deletes the part.)`);
+    const before = namedNets();
+    return mutate(() => {
+      store().removeNetLabels([label.id]);
+      const lost = checkNets(before);
+      return { removed: { id: label.id, kind: label.kind, name: label.name, at: ptText(label.pos) }, ...lostNote(lost) };
+    });
+  },
+
   move_wire: (a) => {
     const w = resolveWire(a.wire as string);
     const d = { x: snapToGrid((a.dx as number | undefined) ?? 0), y: snapToGrid((a.dy as number | undefined) ?? 0) };

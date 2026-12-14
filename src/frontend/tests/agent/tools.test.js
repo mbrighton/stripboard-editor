@@ -648,6 +648,22 @@ fresh();
   ok(run("undo", {}).ok && signature() !== st, "one undo takes it back");
 }
 
+console.log("\nnet labels: delete");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }], connections: [{ net: "GND", pins: ["R1.1", "R2.1"] }, { net: "SIG", pins: ["R1.2", "R2.2"] }] });
+  const sig = run("get_schematic", {}).data.labels.filter((l) => l.name === "SIG");
+  const n0 = run("get_schematic", {}).data.labels.length;
+  ok(sig.length >= 1, "there are SIG labels to delete");
+  ok(!run("remove_label", { label: "nope" }).ok && /remove_component/.test(run("remove_label", { label: "R1" }).error), "an unknown id is refused, pointing at remove_component");
+  const r = run("remove_label", { label: sig[0].id });
+  ok(r.ok && r.data.removed.name === "SIG", "a label is deleted and named in the answer");
+  ok(run("get_schematic", {}).data.labels.length === n0 - 1, "one label fewer");
+  ok(Array.isArray(r.data.lostConnection) && r.data.lostConnection.length === 1, "the pin that loses its net is reported");
+  ok(run("undo", {}).ok && run("get_schematic", {}).data.labels.length === n0, "one undo step brings it back");
+  ok(BATCHABLE.includes("remove_label"), "it can be part of a bundle");
+}
+
 console.log("\nproject notes");
 fresh();
 {
