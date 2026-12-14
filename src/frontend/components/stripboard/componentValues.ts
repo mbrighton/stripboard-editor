@@ -47,6 +47,17 @@ const DIGIT_COLOR = ["#1a1a1a", "#6b3f18", "#c62828", "#e2711d", "#e5c100", "#2e
 const GOLD = "#c9a227";
 const SILVER = "#c0c0c0";
 
+const BAND_NAME = new Map<string, string>([
+  ...["black", "brown", "red", "orange", "yellow", "green", "blue", "violet", "grey", "white"].map((n, i) => [DIGIT_COLOR[i], n] as [string, string]),
+  [GOLD, "gold"],
+  [SILVER, "silver"],
+]);
+
+/** The names of colour bands from resistorBands, for print ("brown", "black", "orange", "gold"). */
+export function bandNames(bands: string[]): string[] {
+  return bands.map((b) => BAND_NAME.get(b) ?? b);
+}
+
 /**
  * The colour bands for a resistance: four bands when two significant digits
  * are enough (gold tolerance), five when three are needed (brown, 1%), as on

@@ -1,11 +1,15 @@
 import { Component, ComponentDef } from "@/types";
 import { resolveComponentDef } from "@/utils/resolveComponentDef";
+import { resolvePackage } from "@/components/stripboard/packageBodies";
+import { bandNames } from "@/components/stripboard/componentValues";
 
 export interface BomRow {
   defName: string;
   value: string; // "" when the component has no value
   qty: number;
   refs: string[];
+  /** Colour bands of a resistor, as drawn on its body (hex) and by name; null for anything else, or a value no band set can show. */
+  bands: { colors: string[]; names: string[] } | null;
 }
 
 function refSortKey(ref: string): [string, number, string] {
@@ -26,10 +30,13 @@ export function buildBOM(components: Component[], componentDefs: ComponentDef[])
     const def = resolveComponentDef(c, componentDefs);
     if (!def) continue;
     const value = (def.hasValue ? (c.value ?? "") : "").trim();
-    const key = `${def.id} ${value}`;
+    // The bands depend on the package too (metal film is always five bands)
+    const pkg = def.hasValue ? resolvePackage(def, c.value, c.package) : null;
+    const colors = pkg?.kind === "twoPin" && pkg.spec.bands ? pkg.spec.bands : null;
+    const key = `${def.id} ${value} ${colors?.join(",") ?? ""}`;
     let row = groups.get(key);
     if (!row) {
-      row = { defName: def.name, value, qty: 0, refs: [] };
+      row = { defName: def.name, value, qty: 0, refs: [], bands: colors ? { colors, names: bandNames(colors) } : null };
       groups.set(key, row);
     }
     row.qty++;

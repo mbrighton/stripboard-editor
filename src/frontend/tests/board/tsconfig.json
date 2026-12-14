@@ -14,6 +14,7 @@
   },
   "files": [
     "../../components/stripboard/packageBodies.ts",
+    "../../components/print/bom.ts",
     "../../components/stripboard/rigidBodies.ts",
     "../../components/stripboard/partGeometry.ts",
     "../../components/stripboard/offBoard.ts",

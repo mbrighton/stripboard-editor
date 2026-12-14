@@ -194,6 +194,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
                   <th className="py-0.5 pr-3 w-10">Qty</th>
                   <th className="py-0.5 pr-3">Component</th>
                   <th className="py-0.5 pr-3">Value</th>
+                  {bom.some((r) => r.bands) && <th className="py-0.5 pr-3">Colour code</th>}
                   <th className="py-0.5">References</th>
                 </tr>
               </thead>
@@ -203,11 +204,26 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
                     <td className="py-0.5 pr-3">{row.qty}</td>
                     <td className="py-0.5 pr-3">{row.defName}</td>
                     <td className="py-0.5 pr-3">{row.value || "-"}</td>
+                    {bom.some((r) => r.bands) && (
+                      <td className="py-0.5 pr-3">
+                        {row.bands && (
+                          <span className="inline-flex items-center gap-1.5">
+                            {/* swatches for colour prints, names for black and white ones */}
+                            <span className="inline-flex gap-px border border-neutral-400">
+                              {row.bands.colors.map((c, j) => (
+                                <span key={j} className="inline-block w-1.5 h-3" style={{ background: c, printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }} />
+                              ))}
+                            </span>
+                            <span>{row.bands.names.join(", ")}</span>
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-0.5">{row.refs.join(", ")}</td>
                   </tr>
                 ))}
                 {bom.length === 0 && (
-                  <tr><td colSpan={4} className="py-2 text-neutral-500">No components.</td></tr>
+                  <tr><td colSpan={5} className="py-2 text-neutral-500">No components.</td></tr>
                 )}
               </tbody>
             </table>
