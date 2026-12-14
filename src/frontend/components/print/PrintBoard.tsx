@@ -205,6 +205,26 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
         );
       })}
 
+      {/* Every fifth row and column is numbered (counted from 0, the same way the
+          editor and the assistant count), so a hole can be found on the sheet.
+          Columns are numbered by their true column, so the mirrored cut sheet
+          reads right to left. */}
+      <g fontSize={12} fill="#444">
+        {Array.from({ length: Math.ceil(board.rows / 5) }, (_, i) => i * 5).map((r) => (
+          <g key={`rl${r}`}>
+            <text x={minX - 16} y={rowY(r)} textAnchor="end" dominantBaseline="central">R{r}</text>
+            <text x={maxX + 16} y={rowY(r)} textAnchor="start" dominantBaseline="central">R{r}</text>
+          </g>
+        ))}
+        {Array.from({ length: Math.ceil(board.cols / 5) }, (_, i) => i * 5).map((c) => (
+          <g key={`cl${c}`}>
+            {/* the origin note already says C0 at the top */}
+            {c > 0 && <text x={colX(c)} y={minY - 14} textAnchor="middle">C{c}</text>}
+            <text x={colX(c)} y={maxY + 22} textAnchor="middle">C{c}</text>
+          </g>
+        ))}
+      </g>
+
       {(() => {
         const ox = colX(0);
         const oy = rowY(0);
