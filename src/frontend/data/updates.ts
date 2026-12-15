@@ -17,6 +17,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-15",
     items: [
       "Schematic: a new Flip button (key F) mirrors a part or a selection top to bottom, next to Mirror, which flips left to right.",
+      "Work with Claude on your design: choose Connect agent in the editor and pair Claude Code or Claude Desktop with the code it shows. Claude can read the schematic, board, strips and notes, then add and move parts, draw and remove wires and labels, turn, mirror and flip parts, place parts and wires on the board, cut strips, run auto-layout, switch or start branches, and save. You approve each change on a card that says what it does and why, and every change can be undone.",
       "Print sheets: every fifth row and column is numbered, resistors in the bill of materials show their colour code, and each section now stays on one page.",
     ],
   },
