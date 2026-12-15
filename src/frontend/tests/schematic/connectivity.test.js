@@ -378,6 +378,38 @@ const shift = (dx, dy) => (p) => ({ x: p.x + dx, y: p.y + dy });
   assert(mp.includes(`${mw.start.x},${mw.start.y}`) && mp.includes(`${mw.end.x},${mw.end.y}`), "mirrored wire still ends on pins");
 }
 
+// ── 7b. Flipping top to bottom ──────────────────────────
+// A flip must put every pin where the screen's top-to-bottom reflection of the
+// part would, whatever its turn and mirror, and keep wires on the pins.
+{
+  const def = DEFS.find((d) => d.id === "def-npn");
+  let allMatch = true;
+  for (const rotation of [0, 90, 180, 270]) {
+    for (const mirrored of [false, true]) {
+      const comp = { id: "Q", defId: def.id, label: "Q", schematicPos: { x: 100, y: 100 }, schematicRotation: rotation, schematicMirrored: mirrored, boardPos: null, rotation: 0 };
+      const f = geo.transformSelection([comp], DEFS, [], [], new Set(["Q"]), new Set(), new Set(), "flip", "n", { x: 100, y: 100 }).components[0];
+      const before = getRotatedPinPositions(def.symbol, rotation, mirrored);
+      const after = getRotatedPinPositions(def.symbol, f.schematicRotation, f.schematicMirrored ?? false);
+      for (const b of before) {
+        const a2 = after.find((p) => p.pinId === b.pinId);
+        if (!a2 || Math.abs(a2.x - b.x) > 1e-6 || Math.abs(a2.y + b.y) > 1e-6) allMatch = false;
+      }
+      if ((f.schematicMirrored ?? false) === mirrored || f.schematicPos.x !== 100 || f.schematicPos.y !== 100) allMatch = false;
+    }
+  }
+  assert(allMatch, "flip puts each pin at its top-to-bottom reflection, for every turn and mirror, and toggles the mirror flag");
+  const A = resistor("A", 0, 100), B = resistor("B", 200, 100);
+  const wires = [wire(0, 120, 200, 120)];
+  const r = geo.transformSelection([A, B], DEFS, [], wires, new Set(["A", "B"]), new Set([wires[0].id]), new Set(), "flip", "n");
+  const pins = geo.schematicPinPoints(r.components, DEFS).map((p) => p.key);
+  const w = r.schematicWires[0];
+  assert(pins.includes(`${w.start.x},${w.start.y}`) && pins.includes(`${w.end.x},${w.end.y}`), "a flipped wire still ends on pins");
+  const lab = geo.transformSelection([], DEFS, [{ id: "l", kind: "label", name: "N", pos: { x: 0, y: 100 }, rotation: 90 }], [], new Set(), new Set(), new Set(["l"]), "flip", "n", { x: 0, y: 0 }).netLabels[0];
+  assert(lab.pos.y === -100 && lab.rotation === 90, "a label moves to the far side of the axis; turned 90 it stays 90");
+  const lab0 = geo.transformSelection([], DEFS, [{ id: "l", kind: "label", name: "N", pos: { x: 0, y: 100 }, rotation: 0 }], [], new Set(), new Set(), new Set(["l"]), "flip", "n", { x: 0, y: 0 }).netLabels[0];
+  assert(lab0.rotation === 180, "a label turned 0 points the other way");
+}
+
 // ── 8. Loading old projects preserves their nets exactly ──
 // Old rules: every wire point (start, bend, end) unions; a pin on any of them
 // is in the net. New rules after "load" normalization must give the same

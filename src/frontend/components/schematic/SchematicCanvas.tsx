@@ -14,7 +14,7 @@ import { getSymbolBounds } from "./SymbolRenderer";
 import { findFreeSpot, partBox, pointInRect, schematicPinPoints, wireInRect, type Box } from "./schematicGeometry";
 import { registerLibraryPlacer, type LibraryItem } from "./libraryPlacement";
 import { GRID_SIZE, snapToGrid, pointKey } from "@/utils/schematicConstants";
-import { SelectionActionBar, RotateIcon, MirrorIcon, DeleteIcon, ExcludeIcon, OffBoardIcon, type CanvasAction } from "@/components/canvas/SelectionActionBar";
+import { SelectionActionBar, RotateIcon, MirrorIcon, FlipIcon, DeleteIcon, ExcludeIcon, OffBoardIcon, type CanvasAction } from "@/components/canvas/SelectionActionBar";
 import { TOOL_STRIP_HOME } from "@/components/canvas/ToolStrip";
 import SchematicTools from "./SchematicTools";
 import { track } from "@/lib/track";
@@ -129,6 +129,7 @@ export default function SchematicCanvas({ readOnly = false }: { readOnly?: boole
   const removeSchematicWire = useProjectStore((s) => s.removeSchematicWire);
   const rotateSchematicComponent = useProjectStore((s) => s.rotateSchematicComponent);
   const mirrorSchematicComponent = useProjectStore((s) => s.mirrorSchematicComponent);
+  const flipSchematicComponent = useProjectStore((s) => s.flipSchematicComponent);
   const setBoardExcluded = useProjectStore((s) => s.setBoardExcluded);
   const setOffBoard = useProjectStore((s) => s.setOffBoard);
   const addNetLabel = useProjectStore((s) => s.addNetLabel);
@@ -484,11 +485,12 @@ export default function SchematicCanvas({ readOnly = false }: { readOnly?: boole
     }
   }, [transact, setBoardExcluded]);
 
-  const rotateSelection = useCallback((op: "rotate" | "mirror") => {
+  const rotateSelection = useCallback((op: "rotate" | "mirror" | "flip") => {
     if (selSize(selection) === 0) return;
     if (singleComponentId) {
       if (op === "rotate") rotateSchematicComponent(singleComponentId);
-      else mirrorSchematicComponent(singleComponentId);
+      else if (op === "mirror") mirrorSchematicComponent(singleComponentId);
+      else flipSchematicComponent(singleComponentId);
       return;
     }
     if (singleLabelId && op === "rotate") {
@@ -497,7 +499,7 @@ export default function SchematicCanvas({ readOnly = false }: { readOnly?: boole
       return;
     }
     transformSchematicSelection(selection.components, selection.wires, selection.labels, op);
-  }, [selection, singleComponentId, singleLabelId, netLabels, rotateSchematicComponent, mirrorSchematicComponent, updateNetLabel, transformSchematicSelection]);
+  }, [selection, singleComponentId, singleLabelId, netLabels, rotateSchematicComponent, mirrorSchematicComponent, flipSchematicComponent, updateNetLabel, transformSchematicSelection]);
 
   const deleteSelection = useCallback((wholeWires: boolean) => {
     if (selSize(selection) === 0) return;
@@ -612,6 +614,7 @@ export default function SchematicCanvas({ readOnly = false }: { readOnly?: boole
 
       if (key === "r") { rotateSelection("rotate"); return; }
       if (key === "m") { rotateSelection("mirror"); return; }
+      if (key === "f") { rotateSelection("flip"); return; }
 
       // E: toggle whether the selected component(s) are excluded from the stripboard
       if (key === "e") {
@@ -1191,6 +1194,14 @@ export default function SchematicCanvas({ readOnly = false }: { readOnly?: boole
               icon: MirrorIcon,
               onClick: () => mirrorSchematicComponent(singleComponentId),
             },
+            {
+              key: "flip",
+              label: "Flip",
+              title: "Flip selected component top to bottom",
+              shortcut: "F",
+              icon: FlipIcon,
+              onClick: () => flipSchematicComponent(singleComponentId),
+            },
             (() => {
               const comp = components.find((c) => c.id === singleComponentId);
               const excluded = !!comp?.boardExcluded;
@@ -1319,6 +1330,14 @@ export default function SchematicCanvas({ readOnly = false }: { readOnly?: boole
                 shortcut: "M",
                 icon: MirrorIcon,
                 onClick: () => rotateSelection("mirror"),
+              },
+              {
+                key: "flip",
+                label: `Flip ${selCount}`,
+                title: "Flip the selection top to bottom around its centre",
+                shortcut: "F",
+                icon: FlipIcon,
+                onClick: () => rotateSelection("flip"),
               },
             ] : []),
             ...(selection.components.length > 0 ? [{

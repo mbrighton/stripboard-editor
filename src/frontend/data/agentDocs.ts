@@ -254,7 +254,8 @@ A full walkthrough is at https://stripboard-editor.com/how-branches-work.md
 | --- | --- |
 | G / P | Ground flag / power flag at the cursor |
 | L | Net label at the cursor |
-| M | Mirror the selection |
+| M | Mirror the selection left to right |
+| F | Flip the selection top to bottom |
 | E | Exclude or include the selected parts on the stripboard |
 | Enter / Backspace | While drawing a wire: finish it / undo the last segment |
 | Alt+Delete | Remove whole wires, all segments included |

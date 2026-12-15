@@ -43,7 +43,8 @@ const SHORTCUTS: [string, [string, string][]][] = [
   ["Schematic", [
     ["G / P", "Ground flag / power flag at the cursor"],
     ["L", "Net label at the cursor"],
-    ["M", "Mirror the selection"],
+    ["M", "Mirror the selection left to right"],
+    ["F", "Flip the selection top to bottom"],
     ["E", "Exclude / include the selected parts on the stripboard"],
     ["Enter / Backspace", "While drawing a wire: finish it / take the last segment back"],
     ["Alt + Delete", "Remove whole wires, all segments included"],
