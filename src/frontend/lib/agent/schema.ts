@@ -157,7 +157,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "move_component",
     description:
-      "Move, turn and/or mirror a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy), and/or to a rotation, and/or a mirror setting. get_schematic shows each part's rotation and mirror. Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
+      "Move, turn, mirror and/or flip a part on the schematic: to an exact spot (x and y) or by an amount (dx and dy), and/or to a rotation, and/or a mirror setting. get_schematic shows each part's rotation and mirror. Positions snap to the grid. Wires that end on the part follow it, as in a drag. Refused where it would overlap another part, and refused if the move would join two differently named nets; the result says which pins lost their net. One undo step.",
     readOnly: false,
     inputSchema: {
       type: "object",
@@ -165,6 +165,7 @@ export const TOOL_DEFS: ToolDef[] = [
         component: { type: "string", description: 'The part, for example "R1".' },
         rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Turn the symbol to this clockwise angle (absolute, not a step). Wires on its pins follow. Can be given alone." },
         mirrored: { type: "boolean", description: "Flip the symbol left to right (true) or back (false). Absolute, not a toggle. Mirroring a turned part also changes its rotation number (90 becomes 270) so it keeps pointing the same way; give rotation too to set the angle you want. Wires on its pins follow." },
+        flipVertical: { type: "boolean", description: "Flip the symbol top to bottom (a mirror across the horizontal axis), from how it is now: a toggle, so true twice is back where it began. Its rotation number and mirror flag change to match (a mirror and a half turn). Cannot be combined with rotation or mirrored. Wires on its pins follow." },
         x: { type: "number", description: "New x of the part's origin (with y)." },
         y: { type: "number", description: "New y of the part's origin (with x)." },
         dx: { type: "number", description: "Move right by this much (negative: left)." },
@@ -194,7 +195,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "orient_label",
     description:
-      "Turn and/or mirror a net label (a ground or power symbol or a plain label) on the schematic, about its connection point, so what it joins stays joined. rotation is absolute (0, 90, 180 or 270 clockwise). mirror: true flips it left to right, which swaps 90 and 270 and leaves 0 and 180 as they are; when both are given the mirror comes first and the rotation then sets the final angle. Name the label by the id get_schematic lists. One undo step.",
+      "Turn, mirror and/or flip a net label (a ground or power symbol or a plain label) on the schematic, about its connection point, so what it joins stays joined. rotation is absolute (0, 90, 180 or 270 clockwise). mirror: true flips it left to right, which swaps 90 and 270 and leaves 0 and 180 as they are; when both are given the mirror comes first and the rotation then sets the final angle. Name the label by the id get_schematic lists. One undo step.",
     readOnly: false,
     inputSchema: {
       type: "object",
@@ -202,6 +203,7 @@ export const TOOL_DEFS: ToolDef[] = [
         label: { type: "string", description: "The label's id, from get_schematic." },
         rotation: { type: "integer", enum: [0, 90, 180, 270] },
         mirror: { type: "boolean", description: "Flip left to right." },
+        flipVertical: { type: "boolean", description: "Flip top to bottom, from how it is now (0 becomes 180 and 180 becomes 0; 90 and 270 stay). Cannot be combined with rotation or mirror." },
         baseRevision,
       },
       required: ["label"],

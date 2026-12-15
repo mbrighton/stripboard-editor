@@ -983,8 +983,10 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     const rel = a.dx !== undefined || a.dy !== undefined;
     const turn = a.rotation as Component["rotation"] | undefined;
     const flip = a.mirrored as boolean | undefined;
+    const upDown = a.flipVertical === true;
+    if (upDown && (flip !== undefined || turn !== undefined)) return fail("flipVertical turns the part over from how it is now, so it cannot be combined with mirrored or rotation. Flip first, then set them in a second call.");
     if (abs && rel) return fail("Give x and y, or dx and dy, not both.");
-    if (!abs && !rel && turn === undefined && flip === undefined) return fail("Give where the part goes (x and y, or dx and dy), a rotation, a mirror setting, or any of them together.");
+    if (!abs && !rel && turn === undefined && flip === undefined && !upDown) return fail("Give where the part goes (x and y, or dx and dy), a rotation, a mirror setting, flipVertical, or any of them together.");
     if (abs && (a.x === undefined || a.y === undefined)) return fail("Give both x and y.");
     const cur = comp.schematicPos;
     const to = abs ? spotOf(a.x as number, a.y as number) : spotOf(cur.x + snapToGrid((a.dx as number | undefined) ?? 0), cur.y + snapToGrid((a.dy as number | undefined) ?? 0));
@@ -992,12 +994,14 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     const mirrorNow = comp.schematicMirrored ?? false;
     const flipIt = flip !== undefined && flip !== mirrorNow;
     // Mirroring turns the stored rotation round (90 becomes 270) so the part keeps pointing the same way.
-    const afterFlip = flipIt ? ((360 - now) % 360) : now;
+    // Flipping top to bottom is a mirror and a half turn: rotation 180 - r, mirror toggled.
+    const afterFlip = upDown ? ((540 - now) % 360) : flipIt ? ((360 - now) % 360) : now;
     const steps = turn === undefined ? 0 : ((turn - afterFlip) / 90 + 4) % 4;
-    if (to.x === cur.x && to.y === cur.y && steps === 0 && !flipIt) return { label: comp.label, x: cur.x, y: cur.y, rotation: now, mirrored: mirrorNow, note: "It is already like that." };
-    checkSpot(defOf(comp).symbol, (turn ?? afterFlip) as Component["rotation"], flip ?? mirrorNow, to, comp.id, comp.label);
+    if (to.x === cur.x && to.y === cur.y && steps === 0 && !flipIt && !upDown) return { label: comp.label, x: cur.x, y: cur.y, rotation: now, mirrored: mirrorNow, note: "It is already like that." };
+    checkSpot(defOf(comp).symbol, (turn ?? afterFlip) as Component["rotation"], upDown ? !mirrorNow : flip ?? mirrorNow, to, comp.id, comp.label);
     const before = namedNets();
     return mutate(() => {
+      if (upDown) store().flipSchematicComponent(comp.id);
       if (flipIt) store().mirrorSchematicComponent(comp.id);
       for (let i = 0; i < steps; i++) store().rotateSchematicComponent(comp.id);
       if (to.x !== cur.x || to.y !== cur.y) dragBy([comp.id], [], { x: to.x - cur.x, y: to.y - cur.y });
@@ -1011,7 +1015,16 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     const label = store().netLabels.find((l) => l.id === a.label) ?? fail(`No net label has the id "${a.label}". get_schematic lists them.`);
     const turn = a.rotation as NetLabel["rotation"] | undefined;
     const flip = a.mirror === true;
-    if (turn === undefined && !flip) return fail("Give a rotation, mirror: true, or both.");
+    if (a.flipVertical === true) {
+      if (turn !== undefined || flip) return fail("flipVertical turns the label over from how it is now, so it cannot be combined with rotation or mirror. Flip first, then set them in a second call.");
+      const after = (540 - label.rotation) % 360;
+      return mutate(() => {
+        store().transformSchematicSelection([], [], [label.id], "flip", label.pos);
+        const now = store().netLabels.find((l) => l.id === label.id)!;
+        return { id: now.id, kind: now.kind, name: now.name, at: ptText(now.pos), rotation: now.rotation, ...(after === label.rotation ? { note: "Flipping a label turned 90 or 270 degrees changes nothing." } : {}) };
+      });
+    }
+    if (turn === undefined && !flip) return fail("Give a rotation, mirror: true, flipVertical: true, or a combination of rotation and mirror.");
     const after = flip ? ((360 - label.rotation) % 360) : label.rotation;
     if ((turn === undefined || turn === label.rotation) && (!flip || after === label.rotation)) {
       return { id: label.id, name: label.name, rotation: label.rotation, note: flip && turn === undefined ? "Mirroring a label turned 0 or 180 degrees changes nothing." : "It is already like that." };

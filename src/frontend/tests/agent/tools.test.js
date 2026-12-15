@@ -648,6 +648,40 @@ fresh();
   ok(run("undo", {}).ok && signature() !== st, "one undo takes it back");
 }
 
+console.log("\nflip top to bottom");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "Q1", part: "npn", x: 400, y: 400 }, { ref: "R1", part: "Resistor", x: 800, y: 400 }], connections: [{ net: "N", pins: ["Q1.B", "R1.1"] }] });
+  const part = () => run("get_schematic", {}).data.components.find((c) => c.label === "Q1");
+  const pinsOf = () => Object.fromEntries(part().pins.map((p) => [p.name ?? p.pin, [p.x, p.y]]));
+  const before = part();
+  const bp = JSON.stringify(before.pins.map((p) => [p.x, p.y]));
+  const r = run("move_component", { component: "Q1", flipVertical: true });
+  const after = part();
+  ok(r.ok && after.mirrored === !before.mirrored && after.rotation === (540 - before.rotation) % 360, "flipVertical toggles the mirror and sets rotation 180 - r");
+  ok(after.x === before.x && after.y === before.y, "it flips in place");
+  const ys = (c) => c.pins.map((p) => p.y - c.y).sort((a, b) => a - b);
+  ok(JSON.stringify(ys(after)) === JSON.stringify(ys(before).map((v) => -v).sort((a, b) => a - b)), "every pin is at its top-to-bottom reflection");
+  ok(netOf(run("get_netlist", {}).data, "Q1.B") !== undefined, "the part stays on its net");
+  ok(run("undo", {}).ok && JSON.stringify(part().pins.map((p) => [p.x, p.y])) === bp, "one undo step takes it back");
+  run("move_component", { component: "Q1", flipVertical: true });
+  run("move_component", { component: "Q1", flipVertical: true });
+  ok(part().rotation === before.rotation && part().mirrored === before.mirrored, "flipping twice is the identity");
+  ok(!run("move_component", { component: "Q1", flipVertical: true, rotation: 90 }).ok, "flipVertical with rotation is refused");
+  ok(!run("move_component", { component: "Q1", flipVertical: true, mirrored: true }).ok, "and with mirrored");
+  const mv = run("move_component", { component: "Q1", flipVertical: true, dx: 60 });
+  ok(mv.ok && part().x === before.x + 60, "flip and move in one call");
+
+  const lab = run("get_schematic", {}).data.labels.find((l) => l.name === "N");
+  const turned = run("orient_label", { label: lab.id, rotation: 0 });
+  const f = run("orient_label", { label: lab.id, flipVertical: true });
+  ok(f.ok && f.data.rotation === 180 && f.data.at === turned.data.at, "a label turned 0 flips to 180, about its connection point");
+  run("orient_label", { label: lab.id, rotation: 90 });
+  const f90 = run("orient_label", { label: lab.id, flipVertical: true });
+  ok(f90.ok && f90.data.rotation === 90 && /changes nothing/.test(f90.data.note), "a label turned 90 stays, and the answer says so");
+  ok(!run("orient_label", { label: lab.id, flipVertical: true, mirror: true }).ok, "label flipVertical with mirror is refused");
+}
+
 console.log("\nnet labels: delete");
 fresh();
 {
