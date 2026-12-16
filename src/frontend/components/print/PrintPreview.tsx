@@ -9,6 +9,7 @@ import { SITE_URL } from "@/lib/site";
 import PrintBoard from "./PrintBoard";
 import { buildBOM } from "./bom";
 import { offBoardWiring } from "@/components/stripboard/offBoard";
+import { pageFrameCss } from "./pageFrame";
 
 function CalibrationRuler() {
   return (
@@ -38,6 +39,23 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  // The running header and footer. The print time is read when printing starts, not when this opens.
+  useEffect(() => {
+    if (!mounted) return;
+    const el = document.createElement("style");
+    const write = () => {
+      const when = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+      el.textContent = pageFrameCss(name, when, navigator.userAgent);
+    };
+    write();
+    document.head.appendChild(el);
+    window.addEventListener("beforeprint", write);
+    return () => {
+      window.removeEventListener("beforeprint", write);
+      el.remove();
+    };
+  }, [mounted, name]);
 
   const [showComponentSheet, setShowComponentSheet] = useState(true);
   const [includeCutSheet, setIncludeCutSheet] = useState(true);
