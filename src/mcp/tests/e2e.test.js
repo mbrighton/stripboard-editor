@@ -272,6 +272,7 @@ async function main() {
     const e = await launch({ STRIPBOARD_MCP_PORT: String(p), STRIPBOARD_MCP_TIMEOUT_MS: "300", STRIPBOARD_MCP_SLOW_TIMEOUT_MS: "3000" });
     const slowRun = async (name, args, hold) => {
       if (name === "add_component") { hold(); await sleep(800); return { ok: true, revision: 1, data: { label: "R1" } }; }
+      if (name === "render_view") return { ok: true, revision: 4, data: { view: args.view, width: 2, height: 1, image: { mimeType: "image/png", data: "iVBORw0KGgo=" } } };
       if (name === "run_auto_layout" || name === "get_netlist") await sleep(800);
       return name === "run_auto_layout" ? { ok: true, revision: 1, data: { outcome: "ok", issues: [] } } : runTool(name, args);
     };
@@ -287,6 +288,9 @@ async function main() {
     ok(normal.isError && /did not answer/.test(text(normal)), "an ordinary tool of the same duration times out");
     const held = await e.client.callTool({ name: "add_component", arguments: { part: "Resistor" } });
     ok(!held.isError && JSON.parse(text(held)).data.label === "R1", "a call the tab says it is holding for the user is waited for, beyond the ordinary timeout");
+    const pic = await e.client.callTool({ name: "render_view", arguments: { view: "board" } });
+    ok(!pic.isError && pic.content[0].type === "image" && pic.content[0].mimeType === "image/png" && pic.content[0].data === "iVBORw0KGgo=", "a picture goes out as an image block");
+    ok(pic.content[1].type === "text" && JSON.parse(pic.content[1].text).data.width === 2 && !pic.content[1].text.includes("iVBOR"), "its size comes as text, without the bytes");
     const { tools } = await e.client.listTools();
     ok(tools.some((t) => t.name === "run_auto_layout" && t.annotations.readOnlyHint === false), "run_auto_layout is listed, as a write");
     tab.stop();

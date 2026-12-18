@@ -27,7 +27,9 @@ import { cutFits, hasHole } from "@/components/stripboard/boardPattern";
 import { sameCut } from "@/components/stripboard/bodyCuts";
 import { GRID_SIZE, snapToGrid } from "@/utils/schematicConstants";
 import { BATCHABLE, MAX_BATCH_STEPS, TOOL_DEFS } from "./schema";
-import { getAutoLayout, getBranches, type BranchInfo } from "./browser";
+import { getAutoLayout, getBranches, getViewRenderer, type BranchInfo, type RenderViewKind } from "./browser";
+import { buildBOM } from "@/components/print/bom";
+import { offBoardWiring } from "@/components/stripboard/offBoard";
 import { MAX_NOTES, nextNotes } from "./notesEdit";
 import { checkAgainst } from "./validate";
 
@@ -676,6 +678,30 @@ const READ: Record<string, (a: Args) => unknown> = {
     return { notes: text, length: text.length, room: Math.max(0, MAX_NOTES - text.length), limit: MAX_NOTES };
   },
 
+  get_bom: (a) => {
+    const s = store();
+    const use = a.includeOffBoard === true ? s.components : s.components.filter((c) => !c.boardExcluded);
+    const parts = buildBOM(use, s.componentDefs).map((r) => ({
+      qty: r.qty,
+      part: r.defName,
+      value: r.value || null,
+      refs: r.refs,
+      ...(r.bands ? { colourCode: r.bands.names } : {}),
+    }));
+    const wiring = offBoardWiring(s.components, s.componentDefs, s.nets, s.netAssignments).map((p) => ({
+      part: p.label,
+      name: p.name,
+      value: p.value ?? null,
+      wires: p.wires.map((w) => ({ pin: w.pin, net: w.net || null, solderPad: w.pad ? `${shown(w.pad.row)},${shown(w.pad.col)}` : null })),
+    }));
+    return {
+      parts,
+      totalParts: parts.reduce((n, r) => n + r.qty, 0),
+      offBoardWiring: wiring,
+      note: "Solder pads are \"row,col\", counted from 1 at the top left of the board. A pad of null is not placed yet.",
+    };
+  },
+
   list_branches: () => {
     const api = getBranches();
     const s = store();
@@ -1163,6 +1189,20 @@ const noBranches = () =>
   fail("This project has no branches here: it is not stored yet, or the editor page that holds them is not open. save_project stores a new project first.");
 
 const ASYNC: Record<string, (a: Args) => Promise<unknown>> = {
+  render_view: async (a) => {
+    const render = getViewRenderer();
+    if (!render) return fail("Pictures are not available here: the editor page that draws them is not open.");
+    const view = a.view as RenderViewKind;
+    const out = await render(view, { color: a.color !== false, pinLabels: a.pinLabels !== false, size: (a.size as number | undefined) ?? 1400 });
+    if (typeof out === "string") return fail(out);
+    return {
+      view,
+      width: out.width,
+      height: out.height,
+      image: { mimeType: out.mimeType, data: out.data },
+      note: view === "schematic" ? "Positions are schematic grid units; use get_schematic for exact ones." : "Rows and columns are numbered from 1; the first and every fifth are marked on the edges.",
+    };
+  },
   switch_branch: async (a) => {
     const api = getBranches() ?? noBranches();
     const target = findBranch(api, a.branch as string);

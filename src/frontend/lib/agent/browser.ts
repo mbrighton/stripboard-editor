@@ -49,3 +49,33 @@ export function registerBranches(api: BranchApi | null): void {
   branches = api;
 }
 export const getBranches = () => branches;
+
+/** A picture of the design as the editor draws it. */
+export interface RenderedImage {
+  mimeType: string;
+  /** The file's bytes, base64. */
+  data: string;
+  width: number;
+  height: number;
+}
+
+export type RenderViewKind = "schematic" | "board" | "copper";
+export interface RenderViewOptions {
+  /** Net colours, part colours and net-coloured copper (the print's Colour option). */
+  color: boolean;
+  /** Pin names on the board. */
+  pinLabels: boolean;
+  /** The longest side of the picture, in pixels. */
+  size: number;
+}
+
+/** Draws a view to a PNG. A string refuses, and says why. */
+export type ViewRenderer = (view: RenderViewKind, options: RenderViewOptions) => Promise<RenderedImage | string>;
+
+let viewRenderer: ViewRenderer | null = null;
+
+/** The editor page registers this while it is open; it needs the DOM and React. */
+export function registerViewRenderer(renderer: ViewRenderer | null): void {
+  viewRenderer = renderer;
+}
+export const getViewRenderer = () => viewRenderer;

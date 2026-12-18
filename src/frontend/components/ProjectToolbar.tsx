@@ -14,6 +14,8 @@ import AuthModal from "./AuthModal";
 import ProjectNotesPanel from "./ProjectNotesPanel";
 import AgentPanel from "./AgentPanel";
 import { useAgentStore } from "@/store/useAgentStore";
+import { registerViewRenderer } from "@/lib/agent/browser";
+import { renderView } from "./agent/renderViews";
 import ExportMenu from "./ExportMenu";
 import { Dropdown, DropdownItem } from "./ToolbarDropdown";
 import BranchChip from "./branches/BranchChip";
@@ -110,6 +112,11 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
   const agentPending = useAgentStore((s) => s.pending.length);
   // Leaving the editor ends the link, so an assistant never keeps editing a page the user has left
   useEffect(() => () => useAgentStore.getState().disconnect(), []);
+  // Lets the assistant ask for pictures of the schematic and the board
+  useEffect(() => {
+    registerViewRenderer(renderView);
+    return () => registerViewRenderer(null);
+  }, []);
   const hasShownSaveNotice = useRef(false);
 
   // Auth state

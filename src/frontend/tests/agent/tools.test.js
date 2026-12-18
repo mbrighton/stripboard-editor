@@ -14,7 +14,7 @@ Module._resolveFilename = function (request, ...rest) {
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
 const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
 const { stripboardMap } = require(path.join(OUT, "components/stripboard/boardPattern.js"));
-const { registerAutoLayout, registerBranches } = require(path.join(OUT, "lib/agent/browser.js"));
+const { registerAutoLayout, registerBranches, registerViewRenderer } = require(path.join(OUT, "lib/agent/browser.js"));
 const { TOOL_DEFS, BATCHABLE } = require(path.join(OUT, "lib/agent/schema.js"));
 
 let failed = 0;
@@ -648,6 +648,41 @@ fresh();
   ok(run("undo", {}).ok && signature() !== st, "one undo takes it back");
 }
 
+async function pictureTests() {
+console.log("\nget_bom and render_view");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor", value: "4k7" }, { ref: "R2", part: "Resistor", value: "4k7" }, { ref: "R3", part: "Resistor", value: "10k" }, { ref: "C1", part: "Capacitor", value: "100n" }] });
+  const b = run("get_bom", {});
+  const r47 = b.data.parts.find((p) => p.value === "4k7");
+  ok(b.ok && r47.qty === 2 && r47.refs.join() === "R1,R2" && r47.colourCode.join() === "yellow,violet,red,gold", "resistors are grouped, with their colour code");
+  ok(b.data.parts.find((p) => p.part === "Capacitor").colourCode === undefined && b.data.totalParts === 4, "a capacitor has no code, and the total counts parts");
+  const cid = store().components.find((c) => c.label === "R3").id;
+  store().setBoardExcluded(cid, true);
+  ok(run("get_bom", {}).data.totalParts === 3 && run("get_bom", { includeOffBoard: true }).data.totalParts === 4, "parts kept off the board are left out, as in the print, unless asked for");
+  ok(Array.isArray(b.data.offBoardWiring) && /from 1/.test(b.data.note), "the off-board wiring table is there, counted from 1");
+  ok(run("get_bom", {}).ok && TOOL_DEFS.find((d) => d.name === "get_bom").readOnly, "it is a read tool");
+
+  const none = await runToolAsync("render_view", { view: "board" });
+  ok(!none.ok && /not available/.test(none.error), "with no page registered, a picture is refused with the reason");
+  let seen = null;
+  registerViewRenderer(async (view, options) => { seen = [view, options]; return { mimeType: "image/png", data: "AAAA", width: 10, height: 5 }; });
+  const pic = await runToolAsync("render_view", { view: "copper", pinLabels: false, size: 900 });
+  ok(pic.ok && pic.data.image.data === "AAAA" && pic.data.width === 10 && pic.data.view === "copper", "a picture comes back with its size");
+  ok(seen[0] === "copper" && seen[1].color === true && seen[1].pinLabels === false && seen[1].size === 900, "the options reach the page, with defaults");
+  await runToolAsync("render_view", { view: "schematic" });
+  ok(seen[1].size === 1400 && seen[1].pinLabels === true, "size and pin labels default");
+  ok(!(await runToolAsync("render_view", { view: "nope" })).ok && !(await runToolAsync("render_view", { view: "board", size: 100 })).ok, "a bad view or size is refused");
+  registerViewRenderer(async () => "The board view is not open.");
+  ok(/not open/.test((await runToolAsync("render_view", { view: "board" })).error), "the page can refuse");
+  setWritesAllowed(false);
+  registerViewRenderer(async () => ({ mimeType: "image/png", data: "AAAA", width: 1, height: 1 }));
+  ok((await runToolAsync("render_view", { view: "board" })).ok, "pictures still work with writing off");
+  setWritesAllowed(true);
+  registerViewRenderer(null);
+}
+}
+
 console.log("\nboard rows and columns count from 1");
 fresh();
 {
@@ -899,7 +934,7 @@ async function branchTests() {
   store().setSaveNow(null);
 }
 
-autoLayoutTests().then(branchTests).then(() => {
+autoLayoutTests().then(branchTests).then(pictureTests).then(() => {
 console.log(failed === 0 ? "\nall passed" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
 });

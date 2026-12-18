@@ -427,6 +427,34 @@ export const TOOL_DEFS: ToolDef[] = [
     },
   },
   {
+    name: "get_bom",
+    description:
+      "The bill of materials as the print gives it: parts grouped by part and value with the quantity and every reference (R1, R2); for a resistor its colour-code bands, which depend on its package (metal film is five bands, carbon film four). Also the off-board wiring table: for each part kept off the board, which of its pins goes to which solder pad (rows and columns count from 1). Parts excluded from the board are left out, as in the print, unless includeOffBoard is true.",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      properties: { includeOffBoard: { type: "boolean", description: "Also count the parts kept off the board (the print's \"Off-board parts in BOM\" option). Default false." } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "render_view",
+    description:
+      "A picture of the design as the editor draws it, so you can see the layout: view \"schematic\" (parts, wires, net labels), \"board\" (the stripboard seen from the component side, as the print's component sheet) or \"copper\" (the copper side, mirrored, with every cut, as the print's cut sheet). On the board, rows and columns are numbered from 1, and the first and every fifth are marked at the edges. Use it to check your changes or to see what the user sees; use the other read tools for exact positions.",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: { type: "string", enum: ["schematic", "board", "copper"] },
+        color: { type: "boolean", description: "Colour (default true). False draws it in black and white, as a mono print." },
+        pinLabels: { type: "boolean", description: "Name the pins on the board views (default true)." },
+        size: { type: "integer", minimum: 400, maximum: 2400, description: "The longest side in pixels (default 1400)." },
+      },
+      required: ["view"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_branches",
     description:
       "The branches of the open project: each one's name, whether it is main, whether it was merged (finished: it cannot be opened for editing) and the branch it was started from, plus which one is open and whether the open one has unsaved changes. A project that is not stored yet has no branches: save_project stores it first.",

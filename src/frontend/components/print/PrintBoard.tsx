@@ -234,7 +234,8 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
         return (
           <g>
             <path d={`M ${ox - 16} ${oy - 16} l 14 0 l -14 14 z`} fill="#000" />
-            <text x={ox} y={oy - 22} textAnchor="middle" fontSize={13} fill="#000">
+            {/* on the mirrored sheet the origin is at the right edge, so the note ends there */}
+            <text x={mirror ? ox + 14 : ox} y={oy - 22} textAnchor={mirror ? "end" : "middle"} fontSize={13} fill="#000">
               {mirror ? "Copper side · R1·C1" : "Top · R1·C1"}
             </text>
           </g>

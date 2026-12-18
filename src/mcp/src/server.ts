@@ -17,6 +17,7 @@ const INSTRUCTIONS = [
   "For several related changes (the parts, wires and cuts of one circuit), use propose_changes: the user approves the whole step once, and it is undone as one.",
   "Board rows and columns count from 1 at the top left, as the numbers printed on the board do, so \"3,5\" is row 3, column 5; schematic positions are in grid units (x right, y down); call get_schematic before moving or wiring things there.",
   "The project's notes are the user's own text: read them with get_notes, add to them with write_notes, change a passage with edit_notes; use replace mode only when asked.",
+  "To see the design, call render_view (schematic, board or copper side): it returns a picture, so look at it after a layout change to check your work. get_bom gives the parts list as printed, with resistor colour codes.",
   "Branches: list_branches shows them; switch_branch and create_branch replace the design on screen, so read it again after. Offer create_branch before a risky change. save_project saves the open branch; save only when asked or before a switch the user wants kept.",
   "Offer run_auto_layout only when get_board_state says autoLayoutAvailable; a board with a pattern is laid out by hand.",
   "The user may review each change before it is made, so a write can take a while to answer; if they reject one, the answer says so: do not repeat it, ask what they want instead.",
@@ -37,7 +38,29 @@ export const PAIR_TOOL = {
 
 const asResult = (text: string, isError: boolean) => ({ content: [{ type: "text" as const, text }], isError });
 
-const fromCall = (r: CallResult) =>
+/** A picture in a result goes out as an image block, which the client shows, and not as text it would have to read as base64. */
+const imageOf = (data: unknown): { mimeType: string; data: string; rest: Record<string, unknown> } | null => {
+  if (typeof data !== "object" || data === null) return null;
+  const { image, ...rest } = data as { image?: unknown } & Record<string, unknown>;
+  const im = image as { mimeType?: unknown; data?: unknown } | undefined;
+  if (!im || typeof im.mimeType !== "string" || typeof im.data !== "string" || !/^image\/(png|jpeg)$/.test(im.mimeType)) return null;
+  return { mimeType: im.mimeType, data: im.data, rest };
+};
+
+const fromCall = (r: CallResult) => {
+  const pic = r.ok ? imageOf(r.data) : null;
+  if (r.ok && pic) {
+    return {
+      content: [
+        { type: "image" as const, data: pic.data, mimeType: pic.mimeType },
+        { type: "text" as const, text: JSON.stringify({ revision: r.revision, data: pic.rest }) },
+      ],
+      isError: false,
+    };
+  }
+  return fromText(r);
+};
+const fromText = (r: CallResult) =>
   r.ok ? asResult(JSON.stringify({ revision: r.revision, data: r.data }), false) : asResult(r.revision === undefined ? r.error : JSON.stringify({ revision: r.revision, error: r.error }), true);
 
 export function createServer(relay: Relay): Server {
