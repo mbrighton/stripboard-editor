@@ -15,7 +15,11 @@ import { useBoardView } from "@/hooks/useBoardView";
 // 30-unit cells; sizing the element in mm at this ratio prints it 1:1.
 const MM_PER_HOLE = 2.54;
 const SCALE = MM_PER_HOLE / HOLE_SPACING;
-const MARGIN = 40;
+const MARGIN = 64;
+// Twice the size of the first version of the numbers: they are read at arm's length over a board
+const NUMBER_SIZE = 24;
+/** The numbers to print along one side of `count` rows or columns: 1, then every fifth. */
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => i + 1).filter((n) => n === 1 || n % 5 === 0);
 
 interface Props {
   variant: "place" | "cut";
@@ -205,22 +209,21 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
         );
       })}
 
-      {/* Every fifth row and column is numbered (counted from 0, the same way the
-          editor and the assistant count), so a hole can be found on the sheet.
-          Columns are numbered by their true column, so the mirrored cut sheet
-          reads right to left. */}
-      <g fontSize={12} fill="#444">
-        {Array.from({ length: Math.ceil(board.rows / 5) }, (_, i) => i * 5).map((r) => (
-          <g key={`rl${r}`}>
-            <text x={minX - 16} y={rowY(r)} textAnchor="end" dominantBaseline="central">{r}</text>
-            <text x={maxX + 16} y={rowY(r)} textAnchor="start" dominantBaseline="central">{r}</text>
+      {/* The first row and column and every fifth one after are numbered, counted
+          from 1, so a hole can be found on the sheet. Columns are numbered by
+          their true column, so the mirrored cut sheet reads right to left. */}
+      <g fontSize={NUMBER_SIZE} fill="#444">
+        {numbered(board.rows).map((n) => (
+          <g key={`rl${n}`}>
+            <text x={minX - 22} y={rowY(n - 1)} textAnchor="end" dominantBaseline="central">{n}</text>
+            <text x={maxX + 22} y={rowY(n - 1)} textAnchor="start" dominantBaseline="central">{n}</text>
           </g>
         ))}
-        {Array.from({ length: Math.ceil(board.cols / 5) }, (_, i) => i * 5).map((c) => (
-          <g key={`cl${c}`}>
-            {/* the origin note already says C0 at the top */}
-            {c > 0 && <text x={colX(c)} y={minY - 14} textAnchor="middle">{c}</text>}
-            <text x={colX(c)} y={maxY + 22} textAnchor="middle">{c}</text>
+        {numbered(board.cols).map((n) => (
+          <g key={`cl${n}`}>
+            {/* the origin note already says column 1 at the top */}
+            {n > 1 && <text x={colX(n - 1)} y={minY - 30} textAnchor="middle" dominantBaseline="central">{n}</text>}
+            <text x={colX(n - 1)} y={maxY + 30} textAnchor="middle" dominantBaseline="central">{n}</text>
           </g>
         ))}
       </g>
@@ -232,7 +235,7 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
           <g>
             <path d={`M ${ox - 16} ${oy - 16} l 14 0 l -14 14 z`} fill="#000" />
             <text x={ox} y={oy - 22} textAnchor="middle" fontSize={13} fill="#000">
-              {mirror ? "Copper side · R0·C0" : "Top · R0·C0"}
+              {mirror ? "Copper side · R1·C1" : "Top · R1·C1"}
             </text>
           </g>
         );
