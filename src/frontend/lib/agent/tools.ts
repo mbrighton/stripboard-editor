@@ -485,13 +485,24 @@ function boardStatus() {
 }
 
 const sameHole = (a: { row: number; col: number }, b: { row: number; col: number }) => a.row === b.row && a.col === b.col;
-const holeText = (p: { row: number; col: number }) => `${p.row},${p.col}`;
+// The editor stores board rows and columns from 0, but the board's printed numbering, the
+// editor's own display and the user all count from 1, so every number that crosses the tool
+// boundary is shifted: `holeText` and `shown` on the way out, `fromUser` on the way in.
+const shown = (n: number) => n + 1;
+const holeText = (p: { row: number; col: number }) => `${shown(p.row)},${shown(p.col)}`;
+/** A row or column as the user counts it (from 1) to the editor's own (from 0). */
+const fromUser = (n: unknown, what: string): number => {
+  const v = n as number;
+  if (!Number.isInteger(v) || v < 1) return fail(`${what} counts from 1, as the board's printed numbers do; ${String(n)} is not a row or column.`);
+  return v - 1;
+};
+const keyText = (key: string) => key.replace(/^(\d+),(\d+)$/, (_m, r, c) => `${Number(r) + 1},${Number(c) + 1}`);
 
-/** A pin of a part on the board ("R1.2") or a hole ("4,7"). */
+/** A pin of a part on the board ("R1.2") or a hole ("4,7": row 4, column 7, counted from 1). */
 function parseHole(text: string): { row: number; col: number } {
   const t = text.trim();
   const m = /^(\d+)\s*,\s*(\d+)$/.exec(t);
-  if (m) return { row: Number(m[1]), col: Number(m[2]) };
+  if (m) return { row: fromUser(Number(m[1]), "A hole's row"), col: fromUser(Number(m[2]), "A hole's column") };
   const pin = parsePin(t);
   if (!pin.comp.boardPos) return fail(`${pin.comp.label} is not on the board yet. Place it first with place_on_board.`);
   const at = getComponentPinPositions(pin.comp, defOf(pin.comp)).find((p) => p.pinId === pin.pinId);
@@ -511,7 +522,7 @@ function bodyHoles(): Set<string> {
 
 function checkCut(cut: Cut): void {
   const s = store();
-  const where = `row ${cut.row}, column ${cut.col}`;
+  const where = `row ${shown(cut.row)}, column ${shown(cut.col)}`;
   if (cut.kind === "below" && !s.board.pattern) fail('kind "below" is for boards with a pattern; this is a plain stripboard.');
   if (!cutFits(s.board, cut)) fail(`A ${cut.kind ?? "between"} cut does not fit at ${where}: ${cut.kind === "hole" ? "there is no hole" : "there is no copper to cut"} (the board is ${s.board.rows} rows by ${s.board.cols} columns).`);
 }
@@ -578,10 +589,10 @@ const READ: Record<string, (a: Args) => unknown> = {
       pattern: s.board.pattern?.name ?? "stripboard",
       // Auto-layout only works on plain stripboard; with a pattern the user lays parts out by hand.
       autoLayoutAvailable: !s.board.pattern,
-      cuts: s.board.cuts.map((c) => ({ row: c.row, col: c.col, kind: c.kind ?? "between" })),
+      cuts: s.board.cuts.map((c) => ({ row: shown(c.row), col: shown(c.col), kind: c.kind ?? "between" })),
       wires: s.board.wires.map((w) => ({ id: w.id, from: holeText(w.from), to: holeText(w.to) })),
       status: boardStatus(),
-      placed: placed.map((c) => ({ label: c.label, row: c.boardPos!.row, col: c.boardPos!.col, rotation: c.rotation })),
+      placed: placed.map((c) => ({ label: c.label, row: shown(c.boardPos!.row), col: shown(c.boardPos!.col), rotation: c.rotation })),
       unplaced: s.components.filter((c) => !c.boardPos && !c.boardExcluded).map((c) => c.label),
     };
   },
@@ -636,14 +647,14 @@ const READ: Record<string, (a: Args) => unknown> = {
     const pinSet = new Set(pins.map((p) => holeKey(p.row, p.col)));
     const occupied = collectOccupiedHoles(s.board, placed, s.componentDefs, pins);
     return {
-      note: "Strips are listed by index. Strips in the same group are joined by jumper wires. Holes are \"row,col\", counted from 0.",
+      note: "Strips are listed by index. Strips in the same group are joined by jumper wires. Holes are \"row,col\", counted from 1 at the top left, as the board's printed numbers are.",
       strips: rows,
       emptyStripsLeftOut: skipped,
       groups: an.connectivity
         .map((g, gi) => ({ group: gi, strips: g.segmentIndices, wires: g.wireIds, nets: g.netIds.map(nameOf).sort(), short: g.hasConflict }))
         .filter((g) => g.strips.length > 1 || g.short),
       pinHoles,
-      underParts: [...occupied].filter((h) => !pinSet.has(h)).sort().slice(0, 300),
+      underParts: [...occupied].filter((h) => !pinSet.has(h)).sort().slice(0, 300).map(keyText),
       drilledHoles: s.board.cuts.filter((c) => c.kind === "hole").map((c) => holeText(c)),
     };
   },
@@ -852,7 +863,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     if (comp.boardExcluded) return fail(`${comp.label} is kept off the board.`);
     if (comp.offBoard) return fail(`${comp.label} is wired off the board, not placed on it.`);
     const def = defOf(comp);
-    const pos = { row: a.row as number, col: a.col as number };
+    const pos = { row: fromUser(a.row, "A row"), col: fromUser(a.col, "A column") };
     const turn = a.rotation as Component["rotation"] | undefined;
     // A part with two movable legs has no turn of its own: its second leg's place is its direction.
     // Pin 1 stays at the hole; a turn sets where pin 2 lies, from the part's default span.
@@ -873,7 +884,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
       collectOccupiedHoles(bare, c, s.componentDefs, collectBoardPins(bare, c, s.componentDefs, s.netAssignments));
     const pinsAt = getComponentPinPositions(trial, def);
     const off = pinsAt.find((p) => p.row < 0 || p.col < 0 || p.row >= s.board.rows || p.col >= s.board.cols);
-    if (off) return fail(`${comp.label} does not fit there${turn !== undefined ? ` turned ${turn} degrees` : ""}: a pin would land at row ${off.row}, column ${off.col}, off the ${s.board.rows}x${s.board.cols} board.`);
+    if (off) return fail(`${comp.label} does not fit there${turn !== undefined ? ` turned ${turn} degrees` : ""}: a pin would land at row ${shown(off.row)}, column ${shown(off.col)}, off the ${s.board.rows}x${s.board.cols} board.`);
     const mineHoles = new Set([...footprint([trial]), ...pinsAt.map((p) => holeKey(p.row, p.col))]);
     const others = s.components.filter((c) => c.id !== comp.id);
     const hit = others.find((c) => c.boardPos && !c.boardExcluded && [...footprint([c])].some((h) => mineHoles.has(h)));
@@ -889,7 +900,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     });
     const now = store().components.find((c) => c.id === comp.id)!;
     return {
-      label: now.label, row: now.boardPos!.row, col: now.boardPos!.col, rotation: now.rotation,
+      label: now.label, row: shown(now.boardPos!.row), col: shown(now.boardPos!.col), rotation: now.rotation,
       ...(now.flexibleEndPos ? { pin2: holeText(now.flexibleEndPos) } : {}),
       pins: Object.fromEntries(getComponentPinPositions(now, def).map((p) => [pinText(now, p.pinId), holeText(p)])),
     };
@@ -903,7 +914,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
   rotate_on_board: (a) => {
     const comp = resolveComponent(a.component as string);
     if (!comp.boardPos) return fail(`${comp.label} is not on the board yet. Place it first with place_on_board.`);
-    return WRITE.place_on_board({ component: a.component, row: comp.boardPos.row, col: comp.boardPos.col, rotation: a.rotation });
+    return WRITE.place_on_board({ component: a.component, row: shown(comp.boardPos.row), col: shown(comp.boardPos.col), rotation: a.rotation });
   },
 
   undo: () => {
@@ -930,7 +941,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
     if (from.row === to.row && from.col === to.col) return fail("A wire needs two different holes.");
     const body = bodyHoles();
     for (const [name, p] of [["from", from], ["to", to]] as const) {
-      if (!hasHole(s.board, p.row, p.col)) return fail(`The "${name}" end (${holeText(p)}) has no hole: the board is ${s.board.rows} rows by ${s.board.cols} columns, counted from 0.`);
+      if (!hasHole(s.board, p.row, p.col)) return fail(`The "${name}" end (${holeText(p)}) has no hole: the board is ${s.board.rows} rows by ${s.board.cols} columns, counted from 1.`);
       if (s.board.cuts.some((c) => c.kind === "hole" && c.row === p.row && c.col === p.col)) return fail(`The "${name}" end (${holeText(p)}) is a drilled-out hole.`);
       if (body.has(holeKey(p.row, p.col))) return fail(`The "${name}" end (${holeText(p)}) is under a part, where nothing can be soldered.`);
     }
@@ -956,7 +967,7 @@ const WRITE: Record<string, (a: Args) => unknown> = {
   },
 
   add_cut: (a) => {
-    const cut: Cut = { row: a.row as number, col: a.col as number, kind: (a.kind as Cut["kind"]) ?? "between" };
+    const cut: Cut = { row: fromUser(a.row, "A row"), col: fromUser(a.col, "A column"), kind: (a.kind as Cut["kind"]) ?? "between" };
     checkCut(cut);
     const s = store();
     if (s.board.cuts.some((c) => sameCut(c, cut))) return fail("That cut is already there.");
@@ -966,15 +977,15 @@ const WRITE: Record<string, (a: Args) => unknown> = {
       if (s.board.wires.some((w) => sameHole(w.from, cut) || sameHole(w.to, cut))) return fail(`A wire ends in ${holeText(cut)}, so it cannot be drilled out.`);
     }
     mutate(() => store().placeCut(cut));
-    return { cut: { row: cut.row, col: cut.col, kind: cut.kind }, status: boardStatus() };
+    return { cut: { row: shown(cut.row), col: shown(cut.col), kind: cut.kind }, status: boardStatus() };
   },
 
   remove_cut: (a) => {
     const kind = (a.kind as Cut["kind"]) ?? "between";
-    const existing = store().board.cuts.find((c) => sameCut(c, { row: a.row as number, col: a.col as number, kind }));
+    const existing = store().board.cuts.find((c) => sameCut(c, { row: fromUser(a.row, "A row"), col: fromUser(a.col, "A column"), kind }));
     if (!existing) return fail(`There is no ${kind} cut at row ${a.row}, column ${a.col}. get_board_state lists the cuts.`);
     mutate(() => store().removeCut(existing));
-    return { removed: { row: existing.row, col: existing.col, kind }, status: boardStatus() };
+    return { removed: { row: shown(existing.row), col: shown(existing.col), kind }, status: boardStatus() };
   },
 
   move_component: (a) => {

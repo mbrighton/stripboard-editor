@@ -82,7 +82,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "get_strips",
     description:
-      "The board's copper. Each strip: its first and last hole, which way it runs, the nets and pins on it, the wires that end on it, and a group number. Strips with the same group are joined by jumper wires; a group marked short joins two nets. Also: the hole of every placed part pin (pinHoles), holes under part bodies, and drilled holes. Works on plain stripboard and on patterned boards. Strips with nothing on them are left out unless includeEmpty is true. Use it to see where cuts and wires are needed.",
+      "The board's copper. Each strip: its first and last hole, which way it runs, the nets and pins on it, the wires that end on it, and a group number. Strips with the same group are joined by jumper wires; a group marked short joins two nets. Also: the hole of every placed part pin (pinHoles), holes under part bodies, and drilled holes. Works on plain stripboard and on patterned boards. Holes are \"row,col\" counted from 1 at the top left. Strips with nothing on them are left out unless includeEmpty is true. Use it to see where cuts and wires are needed.",
     readOnly: true,
     inputSchema: {
       type: "object",
@@ -484,7 +484,7 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "add_board_wire",
     description:
-      "Solder a jumper wire between two holes on the stripboard. Each end is a pin of a part that is on the board (\"R1.2\") or a hole as \"row,col\" counted from 0 at the top left (\"4,7\"). Refuses a wire that would bridge two different nets (a short), an end with no hole, in a drilled hole or under another part, and a duplicate. Says which nets are still incomplete afterwards. One undo step.",
+      "Solder a jumper wire between two holes on the stripboard. Each end is a pin of a part that is on the board (\"R1.2\") or a hole as \"row,col\" counted from 1 at the top left, as the board's printed numbers are (\"4,7\" is row 4, column 7). Refuses a wire that would bridge two different nets (a short), an end with no hole, in a drilled hole or under another part, and a duplicate. Says which nets are still incomplete afterwards. One undo step.",
     readOnly: false,
     inputSchema: {
       type: "object",
@@ -516,8 +516,8 @@ export const TOOL_DEFS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: {
-        row: { type: "integer", minimum: 0 },
-        col: { type: "integer", minimum: 0 },
+        row: { type: "integer", minimum: 1 },
+        col: { type: "integer", minimum: 1 },
         kind: { type: "string", enum: ["between", "hole", "below"] },
         baseRevision,
       },
@@ -532,8 +532,8 @@ export const TOOL_DEFS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: {
-        row: { type: "integer", minimum: 0 },
-        col: { type: "integer", minimum: 0 },
+        row: { type: "integer", minimum: 1 },
+        col: { type: "integer", minimum: 1 },
         kind: { type: "string", enum: ["between", "hole", "below"] },
         baseRevision,
       },
@@ -575,14 +575,14 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "place_on_board",
     description:
-      "Put a part on the stripboard with its first pin at a hole (row and column count from 0, from the top left). Refuses a spot that is off the board or overlaps another part. Parts already on the board are moved as a whole. The result lists every pin's hole. Cuts are not planned here.",
+      "Put a part on the stripboard with its first pin at a hole (row and column count from 1, from the top left, as the board's printed numbers do). Refuses a spot that is off the board or overlaps another part. Parts already on the board are moved as a whole. The result lists every pin's hole. Cuts are not planned here.",
     readOnly: false,
     inputSchema: {
       type: "object",
       properties: {
         component: { type: "string", description: 'The part\'s label, for example "U1".' },
-        row: { type: "integer", minimum: 0 },
-        col: { type: "integer", minimum: 0 },
+        row: { type: "integer", minimum: 1 },
+        col: { type: "integer", minimum: 1 },
         rotation: {
           type: "integer",
           enum: [0, 90, 180, 270],

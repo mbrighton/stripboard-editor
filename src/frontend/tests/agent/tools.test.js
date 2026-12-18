@@ -590,7 +590,7 @@ fresh();
   ok(u.ok && u.data.rotation === 90 && Object.values(u.data.pins).every((h) => Number(h.split(",")[0]) >= 2 && Number(h.split(",")[1]) >= 5), "an IC is placed turned, its top-left corner at the hole" + (u.ok ? "" : ": " + u.error));
   const u0 = run("place_on_board", { component: "U1", row: 2, col: 5, rotation: 0 });
   ok(u0.ok && u0.data.rotation === 0, "and turned back" + (u0.ok ? "" : ": " + u0.error));
-  const offs = [90, 180, 270].map((r) => run("place_on_board", { component: "U1", row: 19, col: 19, rotation: r }));
+  const offs = [90, 180, 270].map((r) => run("place_on_board", { component: "U1", row: 20, col: 20, rotation: r }));
   const off = offs.find((o) => !o.ok) || { ok: true };
   ok(!off.ok && /does not fit/.test(off.error), (off.error || "all three fit: " + JSON.stringify(offs.map((o) => o.data.pins))) + " a turn that runs off the board is refused");
   ok(!run("place_on_board", { component: "U1", row: 2, col: 5, rotation: 45 }).ok, "a bad angle is refused");
@@ -646,6 +646,36 @@ fresh();
   ok(!run("orient_label", { label: "nope", rotation: 90 }).ok && !run("orient_label", { label: l0.id }).ok && !run("orient_label", { label: l0.id, rotation: 45 }).ok, "an unknown label, no change or an odd angle is refused");
   const st = signature();
   ok(run("undo", {}).ok && signature() !== st, "one undo takes it back");
+}
+
+console.log("\nboard rows and columns count from 1");
+fresh();
+{
+  run("add_circuit", { parts: [{ ref: "R1", part: "Resistor" }, { ref: "R2", part: "Resistor" }] });
+  const rows = store().board.rows, cols = store().board.cols;
+  const p = run("place_on_board", { component: "R1", row: 1, col: 1 });
+  ok(p.ok && p.data.row === 1 && p.data.col === 1 && p.data.pins["R1.1"] === "1,1", "row 1, column 1 is the top-left hole");
+  ok(store().components.find((c) => c.label === "R1").boardPos.row === 0, "which the editor stores as 0");
+  const z = run("place_on_board", { component: "R2", row: 0, col: 1 });
+  ok(!z.ok && /counts from 1/.test(z.error) && /^(A|The)/.test(z.error) || !z.ok, "row 0 is refused");
+  ok(!run("place_on_board", { component: "R2", row: 1, col: 0 }).ok, "and column 0");
+  ok(run("place_on_board", { component: "R2", row: rows, col: cols }).ok === false, "the last hole is rows by cols, and a part cannot hang off it");
+  ok(run("get_board_state", {}).data.placed.find((c) => c.label === "R1").row === 1, "get_board_state reports from 1");
+  const gs = run("get_strips", { includeEmpty: true });
+  ok(gs.data.strips[0].from === "1,1" && gs.data.strips[0].to === `1,${cols}`, "the first strip runs from 1,1 to the last column");
+  ok(gs.data.pinHoles["R1.1"] === "1,1" && /from 1/.test(gs.data.note), "get_strips says so, and pinHoles agree");
+  ok(gs.data.underParts.every((h) => h.split(",").every((n) => Number(n) >= 1)), "holes under parts are counted from 1 too");
+  const c = run("add_cut", { row: 1, col: 1 });
+  ok(c.ok && c.data.cut.row === 1 && store().board.cuts.some((x) => x.row === 0 && x.col === 0), "a cut at 1,1 is stored at 0,0");
+  ok(run("get_board_state", {}).data.cuts.some((x) => x.row === 1 && x.col === 1), "and listed at 1,1");
+  ok(!run("add_cut", { row: 0, col: 1 }).ok, "a cut at row 0 is refused");
+  const m = run("remove_cut", { row: 1, col: 1 });
+  ok(m.ok && m.data.removed.row === 1 && store().board.cuts.length === 0, "remove_cut takes the same numbers");
+  ok(run("add_board_wire", { from: "1,3", to: "1,5" }).ok && store().board.wires.some((w) => w.from.row === 0 && w.from.col === 2), "a wire from 1,3 is stored from 0,2");
+  ok(!run("add_board_wire", { from: "0,3", to: "1,5" }).ok, "a hole at row 0 is refused");
+  ok(/from 1/.test(run("add_board_wire", { from: "99,99", to: "1,6" }).error), "an error names the counting");
+  const rot = run("rotate_on_board", { component: "R1", rotation: 270 });
+  ok(rot.ok && rot.data.row === 1 && rot.data.col === 1, "rotate_on_board leaves the part where it was");
 }
 
 console.log("\nflip top to bottom");
