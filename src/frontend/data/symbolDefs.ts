@@ -652,23 +652,25 @@ export function createConnectorSymbol(pinCount: number): SymbolDef {
 }
 
 /**
- * A keyed JST XH header: the connector outline with a small key tab on the
- * side the housing opens toward and a filled marker at pin 1, so the schematic
- * says which way round the plug goes.
+ * A keyed JST XH header: the connector outline with two key tabs on the side
+ * the housing opens toward, projecting inward in line with the first and last
+ * pins as the real housing's do, and a filled marker at pin 1, so the
+ * schematic says which way round the plug goes.
  */
 export function createJstXhSymbol(pinCount: number): SymbolDef {
   const base = createConnectorSymbol(pinCount);
   const halfW = 10;
   const top = base.pins[0].stubStart.y - 10;
-  const bottom = base.pins[pinCount - 1].stubStart.y + 10;
-  const mid = Math.round((top + bottom) / 2);
   return {
     ...base,
     symbolId: `jst-xh-${pinCount}`,
     label: `JST XH header (${pinCount}-pin)`,
     bodyPaths: [
       ...base.bodyPaths,
-      { d: `M ${halfW} ${mid - 3} L ${halfW + 4} ${mid - 3} L ${halfW + 4} ${mid + 3} L ${halfW} ${mid + 3}`, fill: "none" },
+      ...[base.pins[0], base.pins[pinCount - 1]].map((pin) => ({
+        d: `M ${halfW} ${pin.stubStart.y - 2} L ${halfW - 4} ${pin.stubStart.y - 2} L ${halfW - 4} ${pin.stubStart.y + 2} L ${halfW} ${pin.stubStart.y + 2}`,
+        fill: "none",
+      })),
       { d: `M ${-halfW} ${top} L ${-halfW + 7} ${top} L ${-halfW} ${top + 7} Z`, fill: "currentColor" },
     ],
   };

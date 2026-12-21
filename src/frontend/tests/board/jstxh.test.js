@@ -47,12 +47,16 @@ console.log("\npackage and drawing");
     const rows = Math.round(b.maxRow - b.minRow + 1), cols = Math.round(b.maxCol - b.minCol + 1);
     ok((rot % 180 === 0 ? [rows, cols] : [cols, rows]).join() === "5,3", `rotation ${rot}: footprint still 5 by 3 (${rows}x${cols})`);
   }
-  // The key (the narrow rib) moves to the side the part faces
+  // The key is two ribs in line with the first and last pins, on the side the part faces
   const geom = (rotation) => ({ pins: [-1, 0, 1].map((k, i) => rotation % 180 === 0 ? { x: 0, y: k * 2.54, id: String(i + 1) } : { x: k * 2.54, y: 0, id: String(i + 1) }), width: 5.08, height: 7.62, rotation });
   const spec = resolvePackage(d).spec;
-  const keyAt = (rot) => { const p = rigidShape(spec, geom(rot)).pieces.filter((x) => x.t === "rect" && x.w < 2.5 && x.h < 2.5 && x.fill === spec.fill)[0]; return p ? { x: p.x + p.w / 2, y: p.y + p.h / 2 } : null; };
-  ok(keyAt(0) && keyAt(0).x > 0 && Math.abs(keyAt(0).y) < 0.01, "rotation 0: key on the +col side");
-  ok(keyAt(180) && keyAt(180).x < 0, "rotation 180: key on the -col side");
+  const ribs = (rot) => rigidShape(spec, geom(rot)).pieces.filter((x) => x.t === "rect" && x.w < 2.5 && x.h < 2.5 && x.fill === spec.fill).map((p) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 }));
+  const r0 = ribs(0);
+  ok(r0.length === 2 && r0.every((r) => r.x > 0) && r0.map((r) => r.y).sort((a, b) => a - b).join() === "-2.54,2.54", "rotation 0: two ribs on the +col side, at the first and last pins");
+  const r180 = ribs(180);
+  ok(r180.length === 2 && r180.every((r) => r.x < 0), "rotation 180: both on the -col side");
+  const r90 = ribs(90);
+  ok(r90.length === 2 && r90.every((r) => r.y > 0) && r90.map((r) => r.x).sort((a, b) => a - b).join() === "-2.54,2.54", "rotation 90: on the +row side, still at the end pins");
 }
 
 console.log("\nsymbol");
@@ -60,6 +64,10 @@ console.log("\nsymbol");
   const s = getSymbolDef("jst-xh-4");
   ok(s && s.pins.length === 4 && s.pins[0].pinId === "1", "a 4-pin symbol with pins 1 to 4");
   ok(s.bodyPaths.some((p) => p.fill === "currentColor"), "pin 1 is marked");
+  const tabs = s.bodyPaths.filter((p) => /^M 10 /.test(p.d));
+  ok(tabs.length === 2 && tabs.every((t) => t.d.includes("L 6 ")), "two key tabs project inward from the key side");
+  const ys = tabs.map((t) => Number(t.d.split(" ")[2]) + 2).sort((a, b) => a - b);
+  ok(ys[0] === s.pins[0].stubStart.y && ys[1] === s.pins[3].stubStart.y, "in line with the first and last pins");
   ok(find(4).symbol === "jst-xh-4", "and the part uses it");
 }
 
