@@ -8,6 +8,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-21",
+    items: [
+      "JST XH headers: keyed 2.5 mm connectors with 2 to 8 pins, under Connectors. On the board the housing covers one extra hole on every side, so a 3-pin part takes 5 rows by 3 columns with its pins down the middle. The key shows which way the plug goes, turns with the part, and pin 1 is marked in the schematic too.",
+    ],
+  },
+  {
     date: "2026-11-08",
     items: [
       "More board types: TriPad, solderable breadboards and ElectroCookie boards, plus a board editor for any other board. Keep your own boards in your library, just like custom parts.",

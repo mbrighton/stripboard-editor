@@ -45,7 +45,7 @@ export interface PackageSpec {
 export interface RigidSpec {
   id: string;
   name: string;
-  shape: "header" | "wire" | "shroud" | "terminal" | "dip" | "module" | "to92" | "to220" | "tact" | "slide" | "trimmer" | "trimmer3296" | "pot" | "pot9" | "transformer";
+  shape: "header" | "wire" | "shroud" | "xh" | "terminal" | "dip" | "module" | "to92" | "to220" | "tact" | "slide" | "trimmer" | "trimmer3296" | "pot" | "pot9" | "transformer";
   fill: string;
   /** The body sits over its own holes, so pin names are read against it. */
   coversPins?: boolean;
@@ -115,6 +115,7 @@ function connectorPins(def: ComponentDef): number | null {
  * the part keeps the plain outline and the picker stays hidden for it.
  */
 export function packageOptions(def: ComponentDef): PackageOption[] {
+  if (/^def-jst-xh-\d+$/.test(def.id)) return [{ id: "xh-header", name: "JST XH header, top entry" }];
   const conn = connectorPins(def);
   if (conn !== null) {
     return [
@@ -187,6 +188,7 @@ const RIGID: Record<string, RigidSpec> = {
   header: { id: "header", name: "Pin header", shape: "header", fill: "#1e1e1e" },
   wire: { id: "wire", name: "Soldered wire", shape: "wire", fill: "#c0392b" },
   "jst-xh": { id: "jst-xh", name: "JST XH socket", shape: "shroud", fill: "#e6e1d2" },
+  "xh-header": { id: "xh-header", name: "JST XH header, top entry", shape: "xh", fill: "#e6e1d2", coversPins: true, sideEntry: true },
   "term-508": { id: "term-508", name: "Screw terminal, 5.08 mm", shape: "terminal", fill: "#2f6fb5", coversPins: true, sideEntry: true },
   dip: { id: "dip", name: "DIP", shape: "dip", fill: "#2b2b2b" },
   module: { id: "module", name: "Breakout board", shape: "module", fill: "#1f6b4a" },
