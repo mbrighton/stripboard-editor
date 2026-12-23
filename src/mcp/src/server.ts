@@ -4,8 +4,8 @@
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { TOOL_DEFS } from "../../frontend/lib/agent/schema";
-import type { CallResult } from "../../frontend/lib/agent/protocol";
+import { TOOL_DEFS } from "../../frontend/features/agent/schema";
+import type { CallResult } from "../../frontend/features/agent/protocol";
 import type { Relay } from "./relay";
 
 const INSTRUCTIONS = [

@@ -14,7 +14,7 @@ import { useBoardView } from "@/hooks/useBoardView";
 import AutoLayoutSettings from "./stripboard/AutoLayoutSettings";
 import ResizableSidebar from "./ResizableSidebar";
 import { track } from "@/lib/track";
-import { registerAutoLayout, type AutoLayoutOutcome } from "@/lib/agent/browser";
+import { registerAutoLayout, type AutoLayoutOutcome } from "@/features/agent/browser";
 import { LockIcon, UnlockIcon } from "./canvas/SelectionActionBar";
 import ViewMenu from "./stripboard/ViewMenu";
 import BoardPicker from "./stripboard/BoardPicker";
@@ -83,7 +83,7 @@ export default function StripboardEditor({ readOnly = false, hideSidebar = false
   // the finish event can report both without the run event being joinable.
   const autoStartRef = useRef(0);
   const autoShapeRef = useRef<Record<string, string | number>>({});
-  // An assistant that started the run is waiting for it to end (lib/agent)
+  // An assistant that started the run is waiting for it to end (features/agent)
   const autoWaiterRef = useRef<((o: AutoLayoutOutcome) => void) | null>(null);
   const autoIssuesRef = useRef<string[]>([]);
   const settleAuto = (outcome: AutoLayoutOutcome["outcome"]) => {
@@ -343,7 +343,7 @@ export default function StripboardEditor({ readOnly = false, hideSidebar = false
     worker.postMessage(engine === "v5" && !onlyIds ? { ...request, permutationIndex: seedBase } : request);
   };
 
-  // Lets an assistant start the same auto-layout as the button (lib/agent).
+  // Lets an assistant start the same auto-layout as the button (features/agent).
   // The runner is registered once; it reads the latest render through refs.
   const handleAutoLayoutRef = useRef(handleAutoLayout);
   const placeableRef = useRef(0);

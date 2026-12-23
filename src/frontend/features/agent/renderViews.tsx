@@ -8,7 +8,7 @@
 
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import type { RenderedImage, RenderViewKind, RenderViewOptions, ViewRenderer } from "@/lib/agent/browser";
+import type { RenderedImage, RenderViewKind, RenderViewOptions, ViewRenderer } from "@/features/agent/browser";
 import { useProjectStore } from "@/store/useProjectStore";
 import { resolveComponentDef } from "@/utils/resolveComponentDef";
 import PrintBoard from "@/components/print/PrintBoard";

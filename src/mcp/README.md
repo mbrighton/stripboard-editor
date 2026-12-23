@@ -3,10 +3,10 @@
 A small local MCP server that lets an LLM client (Claude Code, Claude Desktop) edit the design open in a Stripboard Editor browser tab. It uses the client's own login. This project holds no API key.
 
 ```
-MCP client --stdio--> stripboard-mcp --WebSocket, 127.0.0.1--> editor tab (lib/agent/bridge.ts)
+MCP client --stdio--> stripboard-mcp --WebSocket, 127.0.0.1--> editor tab (features/agent/bridge.ts)
 ```
 
-The relay holds no design logic. It lists the tools from `src/frontend/lib/agent/schema.ts`, forwards each call to the paired tab, and returns the tab's answer. The tab runs the call against the live project store.
+The relay holds no design logic. It lists the tools from `src/frontend/features/agent/schema.ts`, forwards each call to the paired tab, and returns the tab's answer. The tab runs the call against the live project store.
 
 ## Build and test
 
@@ -40,7 +40,7 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Then, in the client, ask it to connect to the editor and give it the pairing code the editor shows under Connect agent (16 letters and digits in groups of four, copied or read out). The editor panel is phase 3; until then the code comes from `Bridge.code` (`lib/agent/bridge.ts`).
+Then, in the client, ask it to connect to the editor and give it the pairing code the editor shows under Connect agent (16 letters and digits in groups of four, copied or read out). The editor panel is phase 3; until then the code comes from `Bridge.code` (`features/agent/bridge.ts`).
 
 ## Approving changes
 

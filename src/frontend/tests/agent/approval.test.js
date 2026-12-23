@@ -10,9 +10,9 @@ Module._resolveFilename = function (request, ...rest) {
   return origResolve.call(this, request, ...rest);
 };
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
-const { useAgentStore } = require(path.join(OUT, "store/useAgentStore.js"));
-const { TOOL_DEFS } = require(path.join(OUT, "lib/agent/schema.js"));
-const { describeChange, reasonOf } = require(path.join(OUT, "lib/agent/describe.js"));
+const { useAgentStore } = require(path.join(OUT, "features/agent/useAgentStore.js"));
+const { TOOL_DEFS } = require(path.join(OUT, "features/agent/schema.js"));
+const { describeChange, reasonOf } = require(path.join(OUT, "features/agent/describe.js"));
 
 let failed = 0;
 function ok(cond, label) {

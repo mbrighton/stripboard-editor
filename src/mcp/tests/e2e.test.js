@@ -19,9 +19,9 @@ Module._resolveFilename = function (request, ...rest) {
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
-const { runTool, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
-const { TOOL_DEFS } = require(path.join(OUT, "lib/agent/schema.js"));
-const { Bridge } = require(path.join(OUT, "lib/agent/bridge.js"));
+const { runTool, setWritesAllowed } = require(path.join(OUT, "features/agent/tools.js"));
+const { TOOL_DEFS } = require(path.join(OUT, "features/agent/schema.js"));
+const { Bridge } = require(path.join(OUT, "features/agent/bridge.js"));
 
 const ENTRY = path.join(__dirname, "../dist/mcp/src/index.js");
 const ORIGIN = "http://localhost:3000";

@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../frontend/lib/agent/schema.ts", "../frontend/lib/agent/protocol.ts"]
+  "include": ["src/**/*.ts", "../frontend/features/agent/schema.ts", "../frontend/features/agent/protocol.ts"]
 }

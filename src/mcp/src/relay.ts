@@ -7,7 +7,7 @@
 
 import { WebSocketServer, type WebSocket } from "ws";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, isNonce, normalizeCode, proofMessage, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/lib/agent/protocol";
+import { DEFAULT_ORIGINS, DEFAULT_PORTS, PROTOCOL_VERSION, isCode, isNonce, normalizeCode, proofMessage, type CallResult, type RelayMessage, type TabMessage } from "../../frontend/features/agent/protocol";
 
 export interface RelayOptions {
   ports?: number[];

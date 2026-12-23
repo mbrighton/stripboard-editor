@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { registerBranches } from "@/lib/agent/browser";
+import { registerBranches } from "@/features/agent/browser";
 import {
   ApiError, activateBranch, commitMerge, createBranch, deleteBranch, getMergePrep, getProject, renameBranch, saveProject,
   type ProjectDetail, type ProjectHistory, type SaveResult,

@@ -15,7 +15,7 @@ Claude Code / Claude Desktop   (user's own login, user's own window)
 stripboard-mcp relay           (small Node process the client spawns locally)
         |  WebSocket, 127.0.0.1 only
         v
-Editor tab --> lib/agent/tools.ts --> useProjectStore   (undo, nets, solver, branches)
+Editor tab --> features/agent/tools.ts --> useProjectStore   (undo, nets, solver, branches)
 ```
 
 - Every tool runs in the tab, so it sees unsaved edits and can use auto-layout, undo and branches.
@@ -51,7 +51,7 @@ Tools speak in component labels and pin names, never coordinates. Hand-building 
 
 **Read:** `get_design_summary`, `list_components`, `get_netlist`, `get_board_state`, `get_strips`, `get_schematic`, `search_parts`, `check_design`, `get_selection`, `render_view`.
 
-**Status:** the tool layer in `lib/agent/` implements every tool below except `get_selection`, `render_view`, `run_auto_layout` and `highlight`. Those four need editor UI state (selection, canvas, the auto-layout worker) and arrive with the editor panel in phase 3.
+**Status:** the tool layer in `features/agent/` implements every tool below except `get_selection`, `render_view`, `run_auto_layout` and `highlight`. Those four need editor UI state (selection, canvas, the auto-layout worker) and arrive with the editor panel in phase 3.
 
 **Write:** `add_component` (automatic free-spot placement), `connect` (net labels rather than routed wires), `set_value`, `set_package`, `rename_net`, `remove_component`, `place_on_board`, `add_board_wire`, `remove_board_wire`, `add_cut`, `remove_cut`, `run_auto_layout`, `highlight`, `undo`.
 
@@ -70,9 +70,9 @@ A status and control view, not a chat: connection state and the pairing code, an
 
 ## Phases
 
-1. **Tool layer** in `src/frontend/lib/agent/`, with unit tests in the style of `tests/*`.
+1. **Tool layer** in `src/frontend/features/agent/`, with unit tests in the style of `tests/*`.
 2. **Relay** (done, see `src/mcp/README.md`) in `src/mcp/` using `@modelcontextprotocol/sdk`, with pairing, the origin check and a fake-tab test harness. Setup snippets for Claude Code (`claude mcp add`) and Desktop.
-3. **Editor panel:** status, activity feed, approvals, read-only. First slice done: the Agent button and drawer (`components/AgentPanel.tsx`, `store/useAgentStore.ts`) with the pairing code and Copy, connection state, a read-only switch, an activity feed and Undo last change. `run_auto_layout` is done: the editor page registers its own auto-layout through `lib/agent/browser.ts`, and the relay waits up to ten minutes for it. The approval queue is done: with "Ask me before each change" on (the default), each write waits in the panel for Apply or Reject; the relay is told the call is held and waits up to ten minutes. `propose_changes` bundles related steps into one approval, one undo step and one all-or-nothing rollback. Still to do: `get_selection`, `render_view` (`highlight` is done; it reuses the editor's own part and net highlight) (which fits with phase 4's branch mode).
+3. **Editor panel:** status, activity feed, approvals, read-only. First slice done: the Agent button and drawer (`components/AgentPanel.tsx`, `store/useAgentStore.ts`) with the pairing code and Copy, connection state, a read-only switch, an activity feed and Undo last change. `run_auto_layout` is done: the editor page registers its own auto-layout through `features/agent/browser.ts`, and the relay waits up to ten minutes for it. The approval queue is done: with "Ask me before each change" on (the default), each write waits in the panel for Apply or Reject; the relay is told the call is held and waits up to ten minutes. `propose_changes` bundles related steps into one approval, one undo step and one all-or-nothing rollback. Still to do: `get_selection`, `render_view` (`highlight` is done; it reuses the editor's own part and net highlight) (which fits with phase 4's branch mode).
 4. **Collaboration:** branch mode through the existing merge review, revision checks, the agent's work highlighted on screen.
 5. **Docs and ship:** agent docs, a What's New entry, an end-to-end test with the MCP Inspector.
 6. **Hosted relay:** optional, only if Claude.ai connectors are wanted.

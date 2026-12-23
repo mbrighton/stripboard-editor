@@ -10,7 +10,7 @@ Module._resolveFilename = function (request, ...rest) {
   return origResolve.call(this, request, ...rest);
 };
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
-const { useAgentStore, describeCall } = require(path.join(OUT, "store/useAgentStore.js"));
+const { useAgentStore, describeCall } = require(path.join(OUT, "features/agent/useAgentStore.js"));
 
 let failed = 0;
 function ok(cond, label) {
@@ -83,7 +83,7 @@ fresh();
 console.log("\nslow tools");
 fresh();
 (async () => {
-  const { registerAutoLayout } = require(path.join(OUT, "lib/agent/browser.js"));
+  const { registerAutoLayout } = require(path.join(OUT, "features/agent/browser.js"));
   registerAutoLayout(async () => ({ outcome: "ok", issues: [] }));
   const pending = agent().run("run_auto_layout", {});
   ok(pending instanceof Promise, "a slow tool answers with a promise");

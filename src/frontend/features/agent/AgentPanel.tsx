@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { formatCode } from "@/lib/agent/protocol";
-import { useAgentStore } from "@/store/useAgentStore";
+import { formatCode } from "@/features/agent/protocol";
+import { useAgentStore } from "@/features/agent/useAgentStore";
 
 const ago = (at: number) => {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));

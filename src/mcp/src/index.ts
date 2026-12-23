@@ -3,7 +3,7 @@
 // nothing here or in the files it imports may write to it.
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { DEFAULT_ORIGINS, DEFAULT_PORTS } from "../../frontend/lib/agent/protocol";
+import { DEFAULT_ORIGINS, DEFAULT_PORTS } from "../../frontend/features/agent/protocol";
 import { Relay } from "./relay";
 import { createServer } from "./server";
 

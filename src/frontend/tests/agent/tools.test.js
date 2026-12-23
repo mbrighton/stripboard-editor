@@ -12,10 +12,10 @@ Module._resolveFilename = function (request, ...rest) {
 };
 
 const { useProjectStore } = require(path.join(OUT, "store/useProjectStore.js"));
-const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "lib/agent/tools.js"));
+const { runTool, runToolAsync, getRevision, setWritesAllowed } = require(path.join(OUT, "features/agent/tools.js"));
 const { stripboardMap } = require(path.join(OUT, "components/stripboard/boardPattern.js"));
-const { registerAutoLayout, registerBranches, registerViewRenderer } = require(path.join(OUT, "lib/agent/browser.js"));
-const { TOOL_DEFS, BATCHABLE } = require(path.join(OUT, "lib/agent/schema.js"));
+const { registerAutoLayout, registerBranches, registerViewRenderer } = require(path.join(OUT, "features/agent/browser.js"));
+const { TOOL_DEFS, BATCHABLE } = require(path.join(OUT, "features/agent/schema.js"));
 
 let failed = 0;
 function ok(cond, label) {

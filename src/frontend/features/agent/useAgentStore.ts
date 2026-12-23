@@ -1,14 +1,14 @@
-// The editor's side of the agent link: the connection (lib/agent/bridge.ts),
+// The editor's side of the agent link: the connection (features/agent/bridge.ts),
 // the pairing code to show, the read-only switch and a feed of what the
 // model did. Everything the model runs passes through run(), so each call
 // lands in the feed.
 
 import { create } from "zustand";
-import { Bridge, type BridgeState, type SocketCtor } from "@/lib/agent/bridge";
-import type { CallResult } from "@/lib/agent/protocol";
-import { TOOL_DEFS } from "@/lib/agent/schema";
-import { canUndoAgentChange, getRevision, isAsyncTool, preflight, runTool, runToolAsync, setWritesAllowed } from "@/lib/agent/tools";
-import { describeChange, reasonOf } from "@/lib/agent/describe";
+import { Bridge, type BridgeState, type SocketCtor } from "@/features/agent/bridge";
+import type { CallResult } from "@/features/agent/protocol";
+import { TOOL_DEFS } from "@/features/agent/schema";
+import { canUndoAgentChange, getRevision, isAsyncTool, preflight, runTool, runToolAsync, setWritesAllowed } from "@/features/agent/tools";
+import { describeChange, reasonOf } from "@/features/agent/describe";
 import { useProjectStore } from "@/store/useProjectStore";
 
 export interface ActivityEntry {
