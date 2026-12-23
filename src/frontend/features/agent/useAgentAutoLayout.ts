@@ -30,14 +30,19 @@ export function useAgentAutoLayout(waiter: AutoLayoutWaiter, editor: Editor): vo
       if (e.patterned) return "Auto-layout works on a plain stripboard only; this board has a pattern.";
       if (e.placeable < 2) return "There are fewer than two parts for the board; add parts first.";
       const ended = waiter.wait();
-      e.start();
+      try {
+        e.start();
+      } catch (err) {
+        // No run began, so nothing would ever settle the waiter
+        waiter.settle("failed");
+        return `The auto-layout could not start: ${err instanceof Error ? err.message : String(err)}`;
+      }
       return ended;
     });
-    return () => {
-      registerAutoLayout(null);
-      waiter.settle("cancelled");
-    };
+    return () => registerAutoLayout(null);
   }, [editor.readOnly, waiter]);
+  // Leaving the editor ends a run an assistant is waiting on
+  useEffect(() => () => waiter.settle("cancelled"), [waiter]);
 }
 
 /** The waiter an editor settles when an auto-layout run ends; a no-op when no assistant is waiting. */

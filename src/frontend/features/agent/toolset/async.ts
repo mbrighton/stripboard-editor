@@ -4,7 +4,6 @@ import { getAutoLayout, getBranches, getViewRenderer, type BranchInfo, type Rend
 import { Args, fail, store, list } from "./shared";
 import { READ } from "./read";
 
-/** Tools that wait on the page (a solver in a Web Worker), so they answer later. */
 /** The branch a name points at: exact (ignoring case), else a unique one that starts with it. */
 function findBranch(api: NonNullable<ReturnType<typeof getBranches>>, name: string): BranchInfo {
   const all = api.list();
@@ -21,6 +20,7 @@ function findBranch(api: NonNullable<ReturnType<typeof getBranches>>, name: stri
 const noBranches = () =>
   fail("This project has no branches here: it is not stored yet, or the editor page that holds them is not open. save_project stores a new project first.");
 
+/** Tools that wait on the page (a solver in a Web Worker), so they answer later. */
 export const ASYNC: Record<string, (a: Args) => Promise<unknown>> = {
   render_view: async (a) => {
     const render = getViewRenderer();

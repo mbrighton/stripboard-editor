@@ -57,8 +57,7 @@ interface AgentState {
   connect: (WebSocketImpl?: SocketCtor) => void;
   disconnect: () => void;
   setReadOnly: (readOnly: boolean) => void;
-  /** Runs a tool call and records it. The bridge calls this. */
-  /** `hold` tells the relay the call waits for the user, so it does not give up. */
+  /** Runs a tool call and records it. The bridge calls this. `hold` tells the relay the call waits for the user, so it does not give up. */
   run: (name: string, args: Record<string, unknown>, hold?: () => void) => CallResult | Promise<CallResult>;
   /** Takes back the newest change by the model, if nothing else has changed the design since. */
   undoLast: () => string | null;
@@ -230,7 +229,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 }));
 
 // An edit by the user ends the model's right to undo: keep the button honest.
-// (tools.ts subscribed to the project store first, so its revision is current.)
+// (toolset/shared.ts subscribed to the project store first, through the ./tools import above, so its revision is current. Keep that import first.)
 useProjectStore.subscribe(() => {
   const can = canUndoAgentChange();
   if (useAgentStore.getState().canUndoLast !== can) useAgentStore.setState({ canUndoLast: can });
