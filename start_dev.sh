@@ -44,7 +44,7 @@ echo "==> Backend  http://127.0.0.1:8000/api/"
 echo "==> Frontend $URL   (Ctrl-C stops both)"
 (cd "$BACK" && exec ./venv/bin/python manage.py runserver 127.0.0.1:8000) &
 BACK_PID=$!
-(cd "$FRONT" && exec npm run dev) &
+(cd "$FRONT" && NEXT_PUBLIC_AGENT=1 exec npm run dev) &
 FRONT_PID=$!
 
 # Open Chrome once the frontend answers (the first compile can take a while)

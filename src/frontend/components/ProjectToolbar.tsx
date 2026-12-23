@@ -12,10 +12,8 @@ import ThemeToggle from "./ThemeToggle";
 import PrintPreview from "./print/PrintPreview";
 import AuthModal from "./AuthModal";
 import ProjectNotesPanel from "./ProjectNotesPanel";
-import AgentPanel from "@/features/agent/AgentPanel";
-import { useAgentStore } from "@/features/agent/useAgentStore";
-import { registerViewRenderer } from "@/features/agent/browser";
-import { renderView } from "@/features/agent/renderViews";
+import dynamic from "next/dynamic";
+import { AGENT_ENABLED } from "@/features/agent/enabled";
 import ExportMenu from "./ExportMenu";
 import { Dropdown, DropdownItem } from "./ToolbarDropdown";
 import BranchChip from "./branches/BranchChip";
@@ -85,6 +83,10 @@ function isValidProjectShape(d: unknown): boolean {
   return true;
 }
 
+// Loaded only when the build turns the assistant on
+const AgentButton = dynamic(() => import("@/features/agent/AgentButton"), { ssr: false });
+const AgentHost = dynamic(() => import("@/features/agent/AgentHost"), { ssr: false });
+
 export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, lastSaved, saveError, autoSave, onToggleAutoSave, branches }: Props) {
   const router = useRouter();
   const name = useProjectStore((s) => s.name);
@@ -108,15 +110,6 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
   const [showSaveNotice, setShowSaveNotice] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [showAgent, setShowAgent] = useState(false);
-  const agentState = useAgentStore((s) => s.state);
-  const agentPending = useAgentStore((s) => s.pending.length);
-  // Leaving the editor ends the link, so an assistant never keeps editing a page the user has left
-  useEffect(() => () => useAgentStore.getState().disconnect(), []);
-  // Lets the assistant ask for pictures of the schematic and the board
-  useEffect(() => {
-    registerViewRenderer(renderView);
-    return () => registerViewRenderer(null);
-  }, []);
   const hasShownSaveNotice = useRef(false);
 
   // Auth state
@@ -383,16 +376,7 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
           >
             Notes
           </button>
-          <button
-            onClick={() => setShowAgent((s) => !s)}
-            className={`px-3.5 py-1.5 rounded transition-all text-sm text-white inline-flex items-center gap-1.5 ${
-              showAgent ? "bg-white/25" : "bg-white/10 hover:bg-white/20"
-            }`}
-            title="Work on this design with an AI assistant"
-          >
-            {agentState === "paired" && <span className={`w-2 h-2 rounded-full ${agentPending > 0 ? "bg-amber-400" : "bg-green-400"}`} aria-hidden />}
-            Agent{agentPending > 0 ? ` (${agentPending})` : ""}
-          </button>
+          {AGENT_ENABLED && <AgentButton open={showAgent} onToggle={() => setShowAgent((s) => !s)} />}
           <FeedbackButton
             onClick={() => { track("print-open", { source: "edit" }); setShowPrint(true); }}
             label="Print"
@@ -451,7 +435,7 @@ export default function ProjectToolbar({ editUuid, viewUuid, onSave, saving, las
       {showNotes && <ProjectNotesPanel onClose={() => setShowNotes(false)} />}
 
       {/* AI assistant link */}
-      {(showAgent || agentPending > 0) && <AgentPanel onClose={() => setShowAgent(false)} />}
+      {AGENT_ENABLED && <AgentHost open={showAgent} onClose={() => setShowAgent(false)} />}
 
       {/* Share panel */}
       {showShare && editUuid && viewUuid && (

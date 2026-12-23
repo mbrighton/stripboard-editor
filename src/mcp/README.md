@@ -40,6 +40,8 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
+The editor shows the Agent button only when it is built with `NEXT_PUBLIC_AGENT=1` (`start_dev.sh` sets it; with plain `npm run dev`, set it yourself). A build without it ships none of the feature.
+
 Then, in the client, ask it to connect to the editor and give it the pairing code the editor shows under Connect agent (16 letters and digits in groups of four, copied or read out). The editor panel is phase 3; until then the code comes from `Bridge.code` (`features/agent/bridge.ts`).
 
 ## Approving changes

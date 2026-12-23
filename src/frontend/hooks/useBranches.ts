@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { registerBranches } from "@/features/agent/browser";
+import { useAgentBranches } from "@/features/agent/useAgentBranches";
 import {
   ApiError, activateBranch, commitMerge, createBranch, deleteBranch, getMergePrep, getProject, renameBranch, saveProject,
   type ProjectDetail, type ProjectHistory, type SaveResult,
@@ -226,35 +226,7 @@ export function useBranches(editUuid: string | null) {
     };
   })();
 
-  // The assistant's branch tools go through the same actions as the branch dialog
-  useEffect(() => {
-    if (!controls?.onCreate) {
-      registerBranches(null);
-      return;
-    }
-    const { history: h, current, onOpen, onCreate } = controls;
-    const byId = new Map(h.branches.map((b) => [b.id, b]));
-    registerBranches({
-      current: () => branchRef.current ?? current,
-      list: () => h.branches.map((b) => ({
-        id: b.id,
-        name: b.name,
-        main: b.is_main,
-        merged: !!b.closed_at,
-        parent: (b.parent ? byId.get(b.parent)?.name : null) ?? null,
-      })),
-      open: async (id) => {
-        await onOpen(id);
-        return branchRef.current === id;
-      },
-      create: async (name, from) => {
-        const before = branchRef.current;
-        await onCreate(name, from);
-        return branchRef.current !== before;
-      },
-    });
-    return () => registerBranches(null);
-  }, [controls, branchRef]);
+  useAgentBranches(controls, branchRef);
 
   return { branchRef, savingRef, adopt, noteSaved, rescue, controls };
 }

@@ -26,6 +26,7 @@
     "../../features/agent/browser.ts",
     "../../features/agent/describe.ts",
     "../../features/agent/notesEdit.ts",
+    "../../features/agent/autoLayoutWaiter.ts",
     "../../utils/linkPattern.ts"
   ]
 }
