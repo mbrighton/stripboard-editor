@@ -8,6 +8,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-15",
+    items: [
+      "Schematic: a new Flip button (key F) mirrors a part or a selection top to bottom, next to Mirror, which flips left to right.",
+    ],
+  },
+  {
     date: "2026-11-08",
     items: [
       "More board types: TriPad, solderable breadboards and ElectroCookie boards, plus a board editor for any other board. Keep your own boards in your library, just like custom parts.",
