@@ -8,6 +8,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-15",
+    items: [
+      "Print sheets: every fifth row and column is numbered, resistors in the bill of materials show their colour code, each section stays on one page, and every page has a header with the project name and print time and a page X of Y footer.",
+    ],
+  },
+  {
     date: "2026-11-08",
     items: [
       "More board types: TriPad, solderable breadboards and ElectroCookie boards, plus a board editor for any other board. Keep your own boards in your library, just like custom parts.",
