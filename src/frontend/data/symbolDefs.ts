@@ -651,6 +651,31 @@ export function createConnectorSymbol(pinCount: number): SymbolDef {
   };
 }
 
+/**
+ * A keyed JST XH header: the connector outline with two key tabs on the side
+ * the housing opens toward, projecting inward in line with the first and last
+ * pins as the real housing's do, and a filled marker at pin 1, so the
+ * schematic says which way round the plug goes.
+ */
+export function createJstXhSymbol(pinCount: number): SymbolDef {
+  const base = createConnectorSymbol(pinCount);
+  const halfW = 10;
+  const top = base.pins[0].stubStart.y - 10;
+  return {
+    ...base,
+    symbolId: `jst-xh-${pinCount}`,
+    label: `JST XH header (${pinCount}-pin)`,
+    bodyPaths: [
+      ...base.bodyPaths,
+      ...[base.pins[0], base.pins[pinCount - 1]].map((pin) => ({
+        d: `M ${halfW} ${pin.stubStart.y - 2} L ${halfW - 4} ${pin.stubStart.y - 2} L ${halfW - 4} ${pin.stubStart.y + 2} L ${halfW} ${pin.stubStart.y + 2}`,
+        fill: "none",
+      })),
+      { d: `M ${-halfW} ${top} L ${-halfW + 7} ${top} L ${-halfW} ${top + 7} Z`, fill: "currentColor" },
+    ],
+  };
+}
+
 // ── Custom Footprint Symbol ───────────────────────────
 
 /** Create a symbol that mirrors the stripboard footprint layout — box with pins inside */
@@ -744,6 +769,9 @@ function generateSymbol(symbolId: string): SymbolDef | undefined {
 
   const connMatch = symbolId.match(/^connector-(\d+)$/);
   if (connMatch) return createConnectorSymbol(parseInt(connMatch[1], 10));
+
+  const xhMatch = symbolId.match(/^jst-xh-(\d+)$/);
+  if (xhMatch) return createJstXhSymbol(parseInt(xhMatch[1], 10));
 
   const sipMatch = symbolId.match(/^sip-ic-(\d+)$/);
   if (sipMatch) return createSipIcSymbol(parseInt(sipMatch[1], 10));

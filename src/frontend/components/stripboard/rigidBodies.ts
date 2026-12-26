@@ -183,6 +183,28 @@ export function rigidShape(spec: RigidSpec, geom: RigidGeom): RigidShape {
       };
     }
 
+    case "xh": {
+      // Keyed JST XH header, top entry: a 5.75 mm deep housing centred on the
+      // pin line, so it covers the hole either side of the pins. The cavity is
+      // dark with the pins in it. The key is two ribs on the front wall that
+      // project inward, one in line with the first pin and one with the last,
+      // and they turn with the part.
+      const fr = lineFrame(geom);
+      const len = fr.half * 2 + 4.9;
+      const depth = 5.75;
+      const body = fr.box(-len / 2, -depth / 2, len, depth);
+      const wall = 0.9;
+      const rib = 1.1;
+      const ends = [Math.min(...geom.pins.map(fr.u)), Math.max(...geom.pins.map(fr.u))];
+      const pieces: Piece[] = [
+        rect(body.x, body.y, body.w, body.h, spec.fill, 0.4),
+        fr.rect(-len / 2 + wall, -depth / 2 + wall, len - 2 * wall, depth - 2 * wall, "rgba(0,0,0,0.3)", 0.2, false),
+        ...ends.map((u) => fr.rect(u - 0.7, depth / 2 - wall - rib, 1.4, rib, spec.fill, 0.1)),
+        ...geom.pins.map((p): Piece => ({ t: "rect", x: p.x - 0.5, y: p.y - 0.5, w: 1, h: 1, r: 0.1, fill: LEG })),
+      ];
+      return { body, pieces, aloft: [] };
+    }
+
     case "terminal": {
       // 5.08 mm screw terminal: the pin comes straight down from the clamp,
       // so it sits under the screw in the middle of an 8 mm deep block, and

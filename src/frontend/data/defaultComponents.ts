@@ -405,6 +405,31 @@ const BUILT_IN_PARTS: PartSpec[] = [
     labelPrefix: "J",
     footprint: { kind: "inline", pins: i + 1 },
   })),
+  // Keyed JST XH headers, 2 to 8 pins. The housing is one hole wider on every
+  // side than the pins, so the footprint is 3 holes wide and N + 2 tall with
+  // the pins down the middle column. Its key faces +col at rotation 0.
+  ...Array.from({ length: 7 }, (_, i): PartSpec => {
+    const n = i + 2;
+    const pins: PinDef[] = Array.from({ length: n }, (_, k) => ({ id: String(k + 1), name: String(k + 1), offsetRow: k + 1, offsetCol: 1 }));
+    const bodyCells: BodyCell[] = [];
+    for (let row = 0; row < n + 2; row++) {
+      for (let col = 0; col < 3; col++) {
+        if (col === 1 && row >= 1 && row <= n) continue; // a pin, not body
+        bodyCells.push({ row, col });
+      }
+    }
+    return {
+      id: `def-jst-xh-${n}`,
+      name: `JST XH header (${n}-pin)`,
+      group: CONNECTOR,
+      category: "connector",
+      labelPrefix: "J",
+      description: "Keyed 2.5 mm JST XH header. Pin 1 is at the top when the key faces right.",
+      aliases: ["JST", "XH", "B2B-XH", "JST-XH", "keyed connector"],
+      footprint: { kind: "cells", width: 3, height: n + 2, pins, bodyCells },
+      symbol: `jst-xh-${n}`,
+    };
+  }),
 ];
 
 /** Every part the panel lists: the parts above, then the IC list from KiCad */
