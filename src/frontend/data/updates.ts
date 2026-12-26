@@ -8,6 +8,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-02",
+    items: [
+      "Transistors with a different leg order: pick TO-92 or TO-220 with E-B-C (S8050, 2N3904), C-B-E (BC547) or E-C-B legs in the Package menu, and likewise S-G-D or D-G-S for MOSFETs. Type a known part number such as S8050 or BC547 as the value and the editor offers the matching order. Existing designs keep their current order.",
+    ],
+  },
+  {
     date: "2026-11-08",
     items: [
       "More board types: TriPad, solderable breadboards and ElectroCookie boards, plus a board editor for any other board. Keep your own boards in your library, just like custom parts.",
