@@ -15,7 +15,11 @@ import { useBoardView } from "@/hooks/useBoardView";
 // 30-unit cells; sizing the element in mm at this ratio prints it 1:1.
 const MM_PER_HOLE = 2.54;
 const SCALE = MM_PER_HOLE / HOLE_SPACING;
-const MARGIN = 40;
+const MARGIN = 64;
+// Twice the size of the first version of the numbers: they are read at arm's length over a board
+const NUMBER_SIZE = 24;
+/** The numbers to print along one side of `count` rows or columns: 1, then every fifth. */
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => i + 1).filter((n) => n === 1 || n % 5 === 0);
 
 interface Props {
   variant: "place" | "cut";
@@ -205,6 +209,25 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
         );
       })}
 
+      {/* The first row and column and every fifth one after are numbered, counted
+          from 1, so a hole can be found on the sheet. Columns are numbered by
+          their true column, so the mirrored cut sheet reads right to left. */}
+      <g fontSize={NUMBER_SIZE} fill="#444">
+        {numbered(board.rows).map((n) => (
+          <g key={`rl${n}`}>
+            <text x={minX - 22} y={rowY(n - 1)} textAnchor="end" dominantBaseline="central">{n}</text>
+            <text x={maxX + 22} y={rowY(n - 1)} textAnchor="start" dominantBaseline="central">{n}</text>
+          </g>
+        ))}
+        {numbered(board.cols).map((n) => (
+          <g key={`cl${n}`}>
+            {/* the origin note already says column 1 at the top */}
+            {n > 1 && <text x={colX(n - 1)} y={minY - 30} textAnchor="middle" dominantBaseline="central">{n}</text>}
+            <text x={colX(n - 1)} y={maxY + 30} textAnchor="middle" dominantBaseline="central">{n}</text>
+          </g>
+        ))}
+      </g>
+
       {(() => {
         const ox = colX(0);
         const oy = rowY(0);
@@ -212,7 +235,7 @@ export default function PrintBoard({ variant, showLabels, showPinLabels, color }
           <g>
             <path d={`M ${ox - 16} ${oy - 16} l 14 0 l -14 14 z`} fill="#000" />
             <text x={ox} y={oy - 22} textAnchor="middle" fontSize={13} fill="#000">
-              {mirror ? "Copper side · R0·C0" : "Top · R0·C0"}
+              {mirror ? "Copper side · R1·C1" : "Top · R1·C1"}
             </text>
           </g>
         );

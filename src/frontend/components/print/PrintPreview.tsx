@@ -9,6 +9,7 @@ import { SITE_URL } from "@/lib/site";
 import PrintBoard from "./PrintBoard";
 import { buildBOM } from "./bom";
 import { offBoardWiring } from "@/components/stripboard/offBoard";
+import { pageFrameCss } from "./pageFrame";
 
 function CalibrationRuler() {
   return (
@@ -38,6 +39,23 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  // The running header and footer. The print time is read when printing starts, not when this opens.
+  useEffect(() => {
+    if (!mounted) return;
+    const el = document.createElement("style");
+    const write = () => {
+      const when = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+      el.textContent = pageFrameCss(name, when, navigator.userAgent);
+    };
+    write();
+    document.head.appendChild(el);
+    window.addEventListener("beforeprint", write);
+    return () => {
+      window.removeEventListener("beforeprint", write);
+      el.remove();
+    };
+  }, [mounted, name]);
 
   const [showComponentSheet, setShowComponentSheet] = useState(true);
   const [includeCutSheet, setIncludeCutSheet] = useState(true);
@@ -186,7 +204,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
           )}
 
           {showBom && (
-          <div className="p-[10mm]">
+          <div className="print-keep p-[10mm]">
             <div className="text-sm font-semibold mb-2">{name} | bill of materials</div>
             <table className="print-bom w-full text-xs border-collapse">
               <thead>
@@ -194,6 +212,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
                   <th className="py-0.5 pr-3 w-10">Qty</th>
                   <th className="py-0.5 pr-3">Component</th>
                   <th className="py-0.5 pr-3">Value</th>
+                  {bom.some((r) => r.bands) && <th className="py-0.5 pr-3">Colour code</th>}
                   <th className="py-0.5">References</th>
                 </tr>
               </thead>
@@ -203,18 +222,33 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
                     <td className="py-0.5 pr-3">{row.qty}</td>
                     <td className="py-0.5 pr-3">{row.defName}</td>
                     <td className="py-0.5 pr-3">{row.value || "-"}</td>
+                    {bom.some((r) => r.bands) && (
+                      <td className="py-0.5 pr-3">
+                        {row.bands && (
+                          <span className="inline-flex items-center gap-1.5">
+                            {/* swatches for colour prints, names for black and white ones */}
+                            <span className="inline-flex gap-px border border-neutral-400">
+                              {row.bands.colors.map((c, j) => (
+                                <span key={j} className="inline-block w-1.5 h-3" style={{ background: c, printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }} />
+                              ))}
+                            </span>
+                            <span>{row.bands.names.join(", ")}</span>
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-0.5">{row.refs.join(", ")}</td>
                   </tr>
                 ))}
                 {bom.length === 0 && (
-                  <tr><td colSpan={4} className="py-2 text-neutral-500">No components.</td></tr>
+                  <tr><td colSpan={5} className="py-2 text-neutral-500">No components.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
           )}
           {showWiring && wiring.length > 0 && (
-          <div className="p-[10mm]">
+          <div className="print-keep p-[10mm]">
             <div className="text-sm font-semibold mb-1">{name} | off-board wiring</div>
             <div className="text-xs text-neutral-600 mb-2">
               These parts are mounted off the board. Run one wire from each pin to its solder pad, which is labelled on the component sheet.
@@ -242,7 +276,7 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
           </div>
           )}
           {printNotes && (
-          <div className="p-[10mm]">
+          <div className="print-keep p-[10mm]">
             <div className="text-sm font-semibold mb-2">{name} | notes</div>
             {description && (
               <div className="text-xs mb-3">

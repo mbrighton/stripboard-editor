@@ -8,6 +8,19 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-21",
+    items: [
+      "JST XH headers: keyed 2.5 mm connectors with 2 to 8 pins, under Connectors. On the board the housing covers one extra hole on every side, so a 3-pin part takes 5 rows by 3 columns with its pins down the middle. The key shows which way the plug goes, turns with the part, and pin 1 is marked in the schematic too.",
+    ],
+  },
+  {
+    date: "2026-12-15",
+    items: [
+      "Schematic: a new Flip button (key F) mirrors a part or a selection top to bottom, next to Mirror, which flips left to right.",
+      "Print sheets: every fifth row and column is numbered, resistors in the bill of materials show their colour code, and each section now stays on one page.",
+    ],
+  },
+  {
     date: "2026-12-02",
     items: [
       "Transistors with a different leg order: pick TO-92 or TO-220 with E-B-C (S8050, 2N3904), C-B-E (BC547) or E-C-B legs in the Package menu, and likewise S-G-D or D-G-S for MOSFETs. Type a known part number such as S8050 or BC547 as the value and the editor offers the matching order. Existing designs keep their current order.",
