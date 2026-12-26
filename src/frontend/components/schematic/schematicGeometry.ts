@@ -379,7 +379,7 @@ export function transformSelection(
   compIds: Set<string>,
   wireIds: Set<string>,
   labelIds: Set<string>,
-  op: "rotate" | "mirror",
+  op: "rotate" | "mirror" | "flip",
   nonce: string,
   center?: Pt,
 ): { components: Component[]; netLabels: NetLabel[]; schematicWires: SchematicWire[] } {
@@ -399,9 +399,15 @@ export function transformSelection(
   const f = (p: Pt): Pt =>
     op === "rotate"
       ? { x: c.x - (p.y - c.y), y: c.y + (p.x - c.x) }
-      : { x: 2 * c.x - p.x, y: p.y };
+      : op === "mirror"
+        ? { x: 2 * c.x - p.x, y: p.y }
+        : { x: p.x, y: 2 * c.y - p.y };
   // Mirroring flips the sense of rotation: FlipX ∘ Rot(θ) = Rot(-θ) ∘ FlipX.
-  const rot = (r: Rot): Rot => (op === "rotate" ? ((r + 90) % 360) as Rot : ((360 - r) % 360) as Rot);
+  // Flipping top to bottom is a left-right mirror then a half turn
+  // (FlipY = Rot(180) ∘ FlipX), so a part ends up with Rot(180 - θ) and its
+  // mirror state toggled.
+  const rot = (r: Rot): Rot =>
+    op === "rotate" ? ((r + 90) % 360) as Rot : op === "mirror" ? ((360 - r) % 360) as Rot : ((540 - r) % 360) as Rot;
 
   return {
     components: components.map((comp) => {
@@ -410,7 +416,7 @@ export function transformSelection(
         ...comp,
         schematicPos: f(comp.schematicPos),
         schematicRotation: rot(comp.schematicRotation ?? 0),
-        schematicMirrored: op === "mirror" ? !(comp.schematicMirrored ?? false) : comp.schematicMirrored,
+        schematicMirrored: op === "rotate" ? comp.schematicMirrored : !(comp.schematicMirrored ?? false),
       };
     }),
     netLabels: netLabels.map((l) => (labelIds.has(l.id) ? { ...l, pos: f(l.pos), rotation: rot(l.rotation) } : l)),

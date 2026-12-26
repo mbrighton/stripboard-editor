@@ -180,6 +180,8 @@ interface ProjectActions {
   setComponentPackage: (componentId: string, packageId: string, scope: "one" | "type") => void;
   rotateSchematicComponent: (id: string) => void;
   mirrorSchematicComponent: (id: string) => void;
+  /** Mirror across the horizontal axis: top to bottom. */
+  flipSchematicComponent: (id: string) => void;
   // A move gesture: beginSchematicMove fixes what moves and the geometry it
   // starts from; every moveSchematicItems step re-derives the wires from
   // that start with the accumulated delta; finishSchematicGesture settles
@@ -190,7 +192,7 @@ interface ProjectActions {
   finishSchematicGesture: () => void;
   cancelSchematicGesture: () => void;
   // Rotate or mirror a selection around its centre (one undo step)
-  transformSchematicSelection: (compIds: string[], wireIds: string[], labelIds: string[], op: "rotate" | "mirror", center?: { x: number; y: number }) => void;
+  transformSchematicSelection: (compIds: string[], wireIds: string[], labelIds: string[], op: "rotate" | "mirror" | "flip", center?: { x: number; y: number }) => void;
   // Insert copied items with fresh ids (one undo step); returns the new ids
   pasteSchematicItems: (items: {
     components: Omit<Component, "id" | "label" | "boardPos" | "rotation" | "flexibleEndPos" | "locked">[];
@@ -991,6 +993,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   mirrorSchematicComponent: (id) => {
     const comp = get().components.find((c) => c.id === id);
     if (comp) get().transformSchematicSelection([id], [], [], "mirror", comp.schematicPos);
+  },
+
+  flipSchematicComponent: (id) => {
+    const comp = get().components.find((c) => c.id === id);
+    if (comp) get().transformSchematicSelection([id], [], [], "flip", comp.schematicPos);
   },
 
   // No auto-snapshot: called per-pixel during board dragging. Discrete callers
