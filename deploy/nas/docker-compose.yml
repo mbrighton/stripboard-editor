@@ -26,13 +26,19 @@ services:
 
   caddy:
     image: caddy:2-alpine
+    command: ["sh", "/etc/caddy/caddy.sh"]
     ports:
       - "${SITE_PORT}:${SITE_PORT}"
     environment:
       SITE_HOST: ${SITE_HOST}
       SITE_PORT: ${SITE_PORT}
+      # Set when the NAS already has a certificate; empty makes one here
+      CERT_DIR: ${CERT_DIR:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy.sh:/etc/caddy/caddy.sh:ro
+      # The folder, not the files: a renewal may replace them
+      - ${CERT_DIR:-./no-certs}:/certs:ro
       - ./caddy-data:/data
     depends_on:
       - django

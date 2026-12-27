@@ -1,14 +1,13 @@
 {
-	# Certificates come from this NAS's own authority; nothing is requested from the internet
+	# Caddy itself never requests a certificate from the internet, see caddy.sh
 	auto_https disable_redirects
 	skip_install_trust
 	# Browsers send no server name when the address is an IP
 	default_sni {$SITE_HOST}
-	admin off
 }
 
 https://{$SITE_HOST}:{$SITE_PORT} {
-	tls internal
+	tls {$SITE_TLS}
 	encode gzip
 	request_body {
 		max_size 10MB
