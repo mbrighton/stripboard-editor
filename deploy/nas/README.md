@@ -38,6 +38,17 @@ Pages, print QR codes and share links use the NAS's address, the public site's a
 
 Do not forward port 16443 on the router: anyone who can reach the site can register.
 
+## Set up without SSH
+
+Container Station's own screens can do it when the NAS already has a certificate:
+
+1. **Images > Import:** choose `images.tar.gz`. It holds all three images.
+2. **Containers:** open the container that keeps the certificate (such as `acme.sh`), click Inspect, and find the NAS folder mapped to `/certs`. That page can also show secrets such as a DNS token, so copy only the path.
+3. In `container-station.yml`, replace `<address>` in three places with the name the certificate is for, and `/share/PATH_FROM_INSPECT` with that folder.
+4. **Applications > Create:** name it `stripboard-nas`, paste the file in, click Validate, then Create.
+
+Use this or `setup.sh`, not both: they use the same port. The data is in `Container/stripboard-nas/data`. To update, import the new images and use Recreate on the application.
+
 ## Switching from the NAS's own certificate
 
 Put the new files in the same folder and run `setup.sh` with the new name and `--certs-from`, as above. Projects and accounts are kept; you log in again because the address is new. Then:
