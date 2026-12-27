@@ -3,8 +3,9 @@ import type { User, ProjectPage } from "@/lib/api";
 
 // SSR reaches Django through the same public URL the browser uses, so Django
 // sees a host it already trusts. The hop loops back on the host (~1ms), not
-// worth a separate internal route.
-const API_BASE = process.env.NEXT_PUBLIC_API_URL!;
+// worth a separate internal route. A private copy whose address the container cannot
+// resolve, or whose certificate it does not trust, sets API_INTERNAL_URL at run time.
+const API_BASE = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL!;
 
 export interface ServerSession {
   user: User | null;

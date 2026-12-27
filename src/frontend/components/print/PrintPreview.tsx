@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { useProjectStore } from "@/store/useProjectStore";
 import { track } from "@/lib/track";
-import { SITE_URL } from "@/lib/site";
+import { projectBaseUrl } from "@/lib/site";
 import PrintBoard from "./PrintBoard";
 import { buildBOM } from "./bom";
 import { offBoardWiring } from "@/components/stripboard/offBoard";
@@ -69,8 +69,8 @@ export default function PrintPreview({ onClose, source, editUuid, viewUuid }: { 
   const [showViewQr, setShowViewQr] = useState(false);
   const [showEditQr, setShowEditQr] = useState(false);
 
-  const viewUrl = viewUuid ? `${SITE_URL}/view/${viewUuid}?utm_source=print-qr-view&utm_medium=qr` : null;
-  const editUrl = editUuid ? `${SITE_URL}/project/${editUuid}?utm_source=print-qr-edit&utm_medium=qr` : null;
+  const viewUrl = viewUuid ? `${projectBaseUrl()}/view/${viewUuid}?utm_source=print-qr-view&utm_medium=qr` : null;
+  const editUrl = editUuid ? `${projectBaseUrl()}/project/${editUuid}?utm_source=print-qr-edit&utm_medium=qr` : null;
 
   const bom = buildBOM(
     includeExcludedInBom ? components : components.filter((c) => !c.boardExcluded),

@@ -1,0 +1,40 @@
+# A private copy for a home NAS. See README.md. Settings come from .env, written by setup.sh.
+name: stripboard-nas
+
+services:
+  django:
+    image: stripboard-nas-django
+    build:
+      context: ../../src/backend
+    env_file: .env
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  nextjs:
+    image: stripboard-nas-nextjs
+    build:
+      context: ../../src/frontend
+      args:
+        # Relative, so the images do not depend on the NAS's address
+        NEXT_PUBLIC_API_URL: /api
+        NEXT_PUBLIC_AGENT: "1"
+        NEXT_PUBLIC_SELF_HOSTED: "1"
+    environment:
+      API_INTERNAL_URL: http://django:8000/api
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "${SITE_PORT}:${SITE_PORT}"
+    environment:
+      SITE_HOST: ${SITE_HOST}
+      SITE_PORT: ${SITE_PORT}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+    depends_on:
+      - django
+      - nextjs
+    restart: unless-stopped

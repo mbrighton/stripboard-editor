@@ -11,6 +11,12 @@ COPY . .
 # Build-time env: API URL as seen by the browser
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# 1 turns on the assistant connection (Connect agent)
+ARG NEXT_PUBLIC_AGENT
+ENV NEXT_PUBLIC_AGENT=$NEXT_PUBLIC_AGENT
+# 1 for a private copy, see lib/site.ts
+ARG NEXT_PUBLIC_SELF_HOSTED
+ENV NEXT_PUBLIC_SELF_HOSTED=$NEXT_PUBLIC_SELF_HOSTED
 
 RUN npm run build
 

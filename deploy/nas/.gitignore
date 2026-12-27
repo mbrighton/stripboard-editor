@@ -1,0 +1,5 @@
+.env
+data/
+caddy-data/
+stripboard-root.crt
+images.tar.gz

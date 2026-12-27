@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Script from "next/script";
 import { Geist, Geist_Mono } from "next/font/google";
-import { SITE_URL } from "@/lib/site";
+import { SELF_HOSTED, SITE_URL } from "@/lib/site";
 import "./globals.css";
 import DialogHost from "@/components/DialogHost";
 
@@ -95,14 +95,16 @@ export default function RootLayout({
             __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme:dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}})()`,
           }}
         />
-        <Script
-          defer
-          src="https://umami.karl-funke.com/script.js"
-          data-website-id="0398ea5c-5fb2-4b70-b07d-df3e158ac172"
-          data-exclude-search="true"
-          data-performance="true"
-          strategy="afterInteractive"
-        />
+        {!SELF_HOSTED && (
+          <Script
+            defer
+            src="https://umami.karl-funke.com/script.js"
+            data-website-id="0398ea5c-5fb2-4b70-b07d-df3e158ac172"
+            data-exclude-search="true"
+            data-performance="true"
+            strategy="afterInteractive"
+          />
+        )}
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
