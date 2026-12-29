@@ -12,7 +12,7 @@ Pages, print QR codes and share links use the NAS's address, the public site's a
 ## Set up
 
 1. On the NAS, install **Container Station** from App Center, and turn on SSH under Control Panel > Network & File Services > Telnet / SSH.
-2. Copy this folder to the NAS, for example to the `Container` shared folder as `stripboard-nas`. If you have `images.tar.gz`, keep it in the folder: the NAS then has nothing to build. Building needs the whole repository and more memory than a small NAS has.
+2. Copy this folder to the NAS, for example to the `Container` shared folder as `stripboard-nas`. If you have the `images` folder with the ready-made images, keep it inside: the NAS then has nothing to build. Building needs the whole repository and more memory than a small NAS has.
 3. Log in over SSH with an administrator account and go to the folder:
 
    ```
@@ -42,7 +42,7 @@ Do not forward port 16443 on the router: anyone who can reach the site can regis
 
 Container Station's own screens can do it when the NAS already has a certificate:
 
-1. **Images > Import:** choose `images.tar.gz`. It holds all three images.
+1. **Images > Import:** import the three files in `images/`, one at a time.
 2. **Containers:** open the container that keeps the certificate (such as `acme.sh`), click Inspect, and find the NAS folder mapped to `/certs`. That page can also show secrets such as a DNS token, so copy only the path.
 3. In `container-station.yml`, replace `<address>` in three places with the name the certificate is for, and `/share/PATH_FROM_INSPECT` with that folder.
 4. **Applications > Create:** name it `stripboard-nas`, paste the file in, click Validate, then Create.
@@ -78,8 +78,8 @@ Use Chrome or Firefox. Safari does not let an HTTPS page reach the relay.
 ## Looking after it
 
 - **Back up** the whole folder. `data/` holds the projects and accounts, `.env` the secret key, and `caddy-data/` the certificate authority. Keep `.env` and `caddy-data/` private.
-- **Update:** put the new `images.tar.gz` in the folder and run `sudo sh setup.sh` again. Your data and address are kept.
-- **Make the images** on a computer with Docker, from a clone of this branch: `sh deploy/nas/build-images.sh`. It writes `images.tar.gz` here.
+- **Update:** replace the `images` folder and run `sudo sh setup.sh` again. Your data and address are kept.
+- **Make the images** on a computer with Docker, from a clone of this branch: `sh deploy/nas/build-images.sh`. It writes them to `images/` here, in the older Docker archive layout, because Container Station refuses the one newer Docker versions save.
 - **Stop:** `sudo docker compose down` in the folder. The data stays.
 - Do not use the repository's `deploy.sh` on a NAS. It removes every Docker image that no container is using, including other apps'.
 - Password reset emails are off. To turn them on, add `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` to `.env`.

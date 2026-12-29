@@ -83,10 +83,11 @@ fi
 mkdir -p data caddy-data no-certs
 
 # Ready-made images, if they were copied here. Without them compose builds from the source.
-if [ -f images.tar.gz ]; then
-  echo "Loading the images, this can take a few minutes..."
-  docker load -i images.tar.gz
-fi
+for f in images/*.tar; do
+  [ -f "$f" ] || continue
+  echo "Loading $f, this can take a minute..."
+  docker load -i "$f"
+done
 docker compose up -d --force-recreate
 
 url="https://$(old SITE_HOST):$(old SITE_PORT)"

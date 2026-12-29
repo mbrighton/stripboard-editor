@@ -1,5 +1,5 @@
 # For installing from QNAP's Container Station screens, without SSH or setup.sh.
-# Import images.tar.gz first. Then replace <address> (3 places) and the certificate folder,
+# Import the three files in images/ first. Then replace <address> (3 places) and the certificate folder,
 # and paste this in as a new application. See README.md.
 services:
   django:

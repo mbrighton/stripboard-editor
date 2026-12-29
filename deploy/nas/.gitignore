@@ -4,4 +4,5 @@ no-certs/
 data/
 caddy-data/
 stripboard-root.crt
-images.tar.gz
+images/
+images-saved.tar
