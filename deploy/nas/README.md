@@ -45,7 +45,14 @@ Container Station's own screens can do it when the NAS already has a certificate
 1. **Images > Import:** import the three files in `images/`, one at a time.
 2. **Containers:** open the container that keeps the certificate (such as `acme.sh`), click Inspect, and find the NAS folder mapped to `/certs`. That page can also show secrets such as a DNS token, so copy only the path.
 3. In `container-station.yml`, replace `<address>` in three places with the name the certificate is for, and `/share/PATH_FROM_INSPECT` with that folder.
-4. **Applications > Create:** name it `stripboard-nas`, paste the file in, click Validate, then Create.
+4. In File Station, create the folder `Container/stripboard-nas/data`.
+5. **Applications > Create:** name it `stripboard-nas`, paste the file in, click Validate, then Create.
+
+If creating it fails with only "exit status 1", Container Station has still saved the file. Starting it over SSH shows the real error, or simply works:
+
+```
+sudo docker compose -p stripboard-nas -f /share/Container/container-station-data/application/stripboard-nas/docker-compose.yml up -d
+```
 
 Use this or `setup.sh`, not both: they use the same port. The data is in `Container/stripboard-nas/data`. To update, import the new images and use Recreate on the application.
 

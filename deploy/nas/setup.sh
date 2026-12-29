@@ -55,7 +55,9 @@ if [ -n "$host" ]; then
 
   # A new address keeps the secret key, and any lines added by hand
   key=$(old DJANGO_SECRET_KEY)
-  [ -n "$key" ] || key=$(head -c 48 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  # QNAP has no od
+  [ -n "$key" ] || key=$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 64)
+  [ "${#key}" -ge 50 ] || fail "Could not make a secret key"
   managed='^(SITE_HOST|SITE_PORT|CERT_DIR|DJANGO_SECRET_KEY|DJANGO_DEBUG|DJANGO_ALLOWED_HOSTS|CORS_ALLOWED_ORIGINS|SESSION_COOKIE_SECURE|SQLITE_DB_PATH)='
   extra=$([ ! -f .env ] || grep -vE "$managed" .env || true)
   umask 077
